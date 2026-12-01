@@ -73,6 +73,9 @@ class GraniteLakeSecureStateService {
   );
   static const biometricChangedMessage =
       'Biometrics changed on this device. Re-bind required.';
+  static const accountDeletedMessage =
+      'Your Trade3 Mobile account was deleted. The app data on this phone has '
+      'been removed.';
 
   static const _registrationSaltKey = 'registration_code_salt';
   static const _registrationVerifierKey = 'registration_code_verifier';

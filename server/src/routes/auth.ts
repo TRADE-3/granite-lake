@@ -16,6 +16,11 @@ const exchangeSchema = z.object({
   nonce: z.string().min(1).max(128),
   signature: z.string().min(1).max(1024),
 });
+const deleteAccountSchema = z.object({
+  userWallet,
+  nonce: z.string().min(1).max(128),
+  signature: z.string().min(1).max(1024),
+});
 const refreshSchema = z.object({ refreshToken: z.string().min(1).max(256) });
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
@@ -65,6 +70,19 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
 
     return reply.send({ wallets: await authService.accountWallets(user.userId) });
+  });
+
+  app.delete("/auth/account", options, async (request, reply) => {
+    if (rateLimited(request, reply, authSignInLimiter, "delete")) return reply;
+    const body = deleteAccountSchema.safeParse(request.body);
+    if (!body.success) return invalidRequest(reply, "Body must contain userWallet, nonce, and signature.");
+
+    return handleAuthErrors(request, reply, async () => {
+      const token = readBearerToken(request);
+      const session = token ? await authService.authenticate(token) : null;
+      await authService.deleteAccount({ ...body.data, session });
+      return reply.status(204).send();
+    });
   });
 
   // Succeeds for unknown tokens too, so retrying an unlink is always safe.

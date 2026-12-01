@@ -21,6 +21,7 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  bool _isDeletingAccount = false;
   bool _isUnlinkingTrade3 = false;
 
   @override
@@ -269,6 +270,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 28),
+          _DangerZoneCard(
+            isDeleting: _isDeletingAccount,
+            pendingCount: controller.pendingAttestationCount,
+            onDelete: () => _confirmDeleteAccount(controller),
+          ),
           const SizedBox(height: 14),
           Center(
             child: Text(
@@ -301,6 +308,130 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ])
         if (value.isNotEmpty) _KeyValueItem(label: label, value: value),
     ];
+  }
+
+  Future<void> _confirmDeleteAccount(GraniteLakeController controller) async {
+    // Defensive re-check: the button itself is disabled while any
+    // submission is pending (see _DangerZoneCard), but this guards the
+    // actual deletion regardless of how it's triggered - resetApplicationState
+    // wipes local capture history unconditionally, and a pending row is
+    // evidence that was captured but never actually anchored on-chain yet,
+    // so it must never be silently discarded.
+    if (controller.pendingAttestationCount > 0) {
+      return;
+    }
+
+    final pendingUploads = controller.pendingTrade3UploadCount;
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          title: Row(
+            children: [
+              Icon(Icons.warning_rounded, color: AppColors.statusError),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Delete your Trade3 Mobile account?',
+                  style: AppTextStyles.headlineMedium,
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (text, isKey) in [
+                  (
+                    'This permanently deletes your Trade3 Mobile account and the app data on this phone.',
+                    false,
+                  ),
+                  if (pendingUploads > 0)
+                    (
+                      pendingUploads == 1
+                          ? '1 file is not yet uploaded to Trade3 and will be lost.'
+                          : '$pendingUploads files are not yet uploaded to Trade3 and will be lost.',
+                      true,
+                    ),
+                  (
+                    'Your other phones will be signed out, but files stored on them stay there. To remove those, uninstall the app or clear its data on each phone.',
+                    false,
+                  ),
+                  (
+                    'Your data on the Trade3 website is safe and is not affected.',
+                    true,
+                  ),
+                  (
+                    controller.isAttestationGasSponsored
+                        ? 'Records already written to the blockchain are permanent and can\'t be deleted. You can create a new account at any time.'
+                        : 'Records already written to the blockchain are permanent and can\'t be deleted. Save your recovery key first if your wallet still holds SUI. You can create a new account at any time.',
+                    false,
+                  ),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      text,
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: isKey
+                            ? AppColors.textPrimary
+                            : AppColors.textSecondary,
+                        fontWeight: isKey ? FontWeight.w700 : null,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(
+                'CANCEL',
+                style: AppTextStyles.buttonText.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(
+                'DELETE',
+                style: AppTextStyles.buttonText.copyWith(
+                  color: AppColors.statusError,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldDelete != true || !mounted) {
+      return;
+    }
+
+    setState(() => _isDeletingAccount = true);
+    final result = await controller.deleteAccount();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isDeletingAccount = false);
+    if (!result.isSuccess) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(result.message ?? 'Could not delete your account.'),
+          ),
+        );
+      return;
+    }
+    GoRouter.of(context).go(AppRoutes.welcome);
   }
 
   Future<void> _confirmUnlinkTrade3(GraniteLakeController controller) async {
@@ -480,6 +611,156 @@ class _Trade3AccountTile extends StatelessWidget {
                   icon: const Icon(Icons.link_rounded, size: 16),
                   label: Text('LINK', style: AppTextStyles.buttonText),
                 ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A "danger zone" treatment for account deletion - set apart from the rest
+/// of the profile with its own tinted card, warning header, and filled
+/// (rather than plain outlined) button, so the destructive action reads with
+/// appropriate visual weight instead of blending in as just another row.
+/// Also the one place that enforces "no pending submissions" - blocking the
+/// button and explaining why, rather than letting the crew tap it and get an
+/// unexplained rejection.
+class _DangerZoneCard extends StatelessWidget {
+  const _DangerZoneCard({
+    required this.isDeleting,
+    required this.pendingCount,
+    required this.onDelete,
+  });
+
+  final bool isDeleting;
+  final int pendingCount;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final isBlocked = pendingCount > 0;
+    final contentColor = (isDeleting || isBlocked)
+        ? AppColors.textMuted
+        : AppColors.actionText;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.statusError.withAlpha(16),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.statusError.withAlpha(70)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.statusError.withAlpha(28),
+                ),
+                child: Icon(
+                  Icons.warning_rounded,
+                  size: 18,
+                  color: AppColors.statusError,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                'DANGER ZONE',
+                style: AppTextStyles.labelMedium.copyWith(
+                  color: AppColors.statusError,
+                  letterSpacing: 1.4,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Permanently deletes your Trade3 Mobile account and the app data on this phone. This cannot be undone.',
+            style: AppTextStyles.bodySmall.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+          if (isBlocked) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceElevated,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.borderActive),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.hourglass_top_rounded,
+                    size: 16,
+                    color: AppColors.textWarning,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      pendingCount == 1
+                          ? '1 capture is still pending submission. Submit or resolve it before deleting your account, so it isn\'t lost.'
+                          : '$pendingCount captures are still pending submission. Submit or resolve them before deleting your account, so they aren\'t lost.',
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: AppColors.textWarning,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: (isDeleting || isBlocked) ? null : onDelete,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.statusError,
+                disabledBackgroundColor: AppColors.statusError.withAlpha(40),
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                elevation: 0,
+              ),
+              icon: isDeleting
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: contentColor,
+                      ),
+                    )
+                  : Icon(
+                      isBlocked
+                          ? Icons.lock_outline_rounded
+                          : Icons.delete_forever_rounded,
+                      color: contentColor,
+                    ),
+              label: Text(
+                isDeleting
+                    ? 'DELETING ACCOUNT'
+                    : isBlocked
+                    ? 'RESOLVE PENDING SUBMISSIONS FIRST'
+                    : 'DELETE ACCOUNT',
+                style: AppTextStyles.buttonText.copyWith(color: contentColor),
+              ),
+            ),
+          ),
         ],
       ),
     );

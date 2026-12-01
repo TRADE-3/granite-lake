@@ -35,9 +35,16 @@ const db = vi.hoisted(() => ({
   challenges: new Map<string, { wallet: string; used: boolean }>(),
   tokens: new Map<string, unknown>(),
   lock: Promise.resolve() as Promise<unknown>,
+  deletedWallets: new Set<string>(),
+  deletions: [] as Array<{ userId: string; userEmail: string; wallets: string[]; anonymousUserId: string }>,
 }));
 const tokens = db.tokens as Map<string, Token>;
-const chain = vi.hoisted(() => ({ addUser: vi.fn(), findUserCap: vi.fn() }));
+const chain = vi.hoisted(() => ({
+  addUser: vi.fn(),
+  findUserCap: vi.fn(),
+  disableUser: vi.fn(),
+  enableUser: vi.fn(),
+}));
 
 vi.mock("../src/services/SuiService.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/services/SuiService.js")>()),
@@ -46,6 +53,21 @@ vi.mock("../src/services/SuiService.js", async (importOriginal) => ({
 }));
 
 vi.mock("../src/db/authRepositories.js", () => ({
+  findAccount: async (_c: unknown, userId: string) => db.users.find((u) => u.userId === userId) ?? null,
+  isDeletedWallet: async (wallet: string) => db.deletedWallets.has(wallet),
+  forgetDeletedWallet: async (_c: unknown, wallet: string) => {
+    db.deletedWallets.delete(wallet);
+  },
+  deleteAccountData: async (_c: unknown, i: (typeof db.deletions)[number]) => {
+    db.deletions.push(i);
+    for (const wallet of i.wallets) db.deletedWallets.add(wallet);
+    db.users.splice(
+      db.users.findIndex((u) => u.userId === i.userId),
+      1
+    );
+    db.wallets.splice(0, db.wallets.length, ...db.wallets.filter((w) => w.userId !== i.userId));
+    for (const [hash, token] of tokens) if (token.userId === i.userId) tokens.delete(hash);
+  },
   // Serialises callers, as the advisory locks do.
   withAdvisoryLocks: (_keys: string[], fn: (c: unknown) => Promise<unknown>) => {
     const run = db.lock.then(() => fn({}));
@@ -154,10 +176,14 @@ beforeEach(async () => {
   db.users.length = 0;
   db.wallets.length = 0;
   db.challenges.clear();
+  db.deletedWallets.clear();
+  db.deletions.length = 0;
   tokens.clear();
   resetAllRateLimiters();
   chain.addUser.mockReset().mockResolvedValue({ txDigest: "digest", userCapId: "0xcap" });
   chain.findUserCap.mockReset().mockResolvedValue(null);
+  chain.disableUser.mockReset().mockResolvedValue("disable-digest");
+  chain.enableUser.mockReset().mockResolvedValue("enable-digest");
   t3User = companyMe();
   t3Status = 200;
   vi.stubGlobal(
@@ -552,5 +578,108 @@ describe("existing routes", () => {
     const response = await app.inject({ method: "POST", url: "/auth/challenge", payload: {} });
 
     expect(response.statusCode).toBe(401);
+  });
+});
+
+describe("DELETE /auth/account", () => {
+  async function signedDeletion(keypair = wallet, message = "delete") {
+    const userWallet = keypair.toSuiAddress();
+    const challenge = await app.inject({
+      method: "POST",
+      url: "/auth/challenge",
+      headers: APP,
+      payload: { userWallet },
+    });
+    const { nonce } = challenge.json();
+    const { signature } = await keypair.signPersonalMessage(Buffer.from(`${message}:${userWallet}:${nonce}`, "utf8"));
+    return { userWallet, nonce, signature };
+  }
+
+  const remove = (payload: object, accessToken?: string) =>
+    app.inject({
+      method: "DELETE",
+      url: "/auth/account",
+      headers: accessToken ? { ...APP, authorization: `Bearer ${accessToken}` } : APP,
+      payload,
+    });
+
+  it("disables every wallet, deletes the account and ends every session", async () => {
+    const first = (await signIn()).json();
+    const second = (await signIn(otherWallet)).json();
+
+    const response = await remove(await signedDeletion(), first.accessToken);
+
+    expect(response.statusCode).toBe(204);
+    expect(chain.disableUser.mock.calls.map(([call]) => call.userWallet)).toEqual([
+      wallet.toSuiAddress(),
+      otherWallet.toSuiAddress(),
+    ]);
+    expect(db.users).toHaveLength(0);
+    expect(db.deletions[0]).toMatchObject({ userEmail: "owner@example.com" });
+    expect(db.deletions[0].anonymousUserId).toMatch(/^deleted:/);
+    expect((await post("/auth/refresh", second.refreshToken)).statusCode).toBe(401);
+  });
+
+  it("lets the same wallet register again, enabled on chain", async () => {
+    const session = (await signIn()).json();
+    await remove(await signedDeletion(), session.accessToken);
+    chain.addUser.mockRejectedValue(new Error("E_USER_EXISTS"));
+    chain.findUserCap.mockResolvedValue({ txDigest: "digest", userCapId: "0xcap" });
+
+    const again = await signIn();
+
+    expect(again.statusCode).toBe(200);
+    expect(again.json().userId).not.toBe(session.userId);
+    expect(chain.enableUser).toHaveBeenCalledWith({ domain: "acme.com", userWallet: wallet.toSuiAddress() });
+    expect(db.deletedWallets.size).toBe(0);
+  });
+
+  it("keeps the account, with its wallets enabled, if a chain call fails", async () => {
+    const session = (await signIn()).json();
+    await signIn(otherWallet);
+    chain.disableUser.mockResolvedValueOnce("ok").mockRejectedValueOnce(new Error("chain down"));
+
+    const response = await remove(await signedDeletion(), session.accessToken);
+
+    expect(response.statusCode).toBeGreaterThanOrEqual(500);
+    expect(db.users).toHaveLength(1);
+    expect(db.deletions).toHaveLength(0);
+    expect(chain.enableUser).toHaveBeenCalledWith({ domain: "acme.com", userWallet: wallet.toSuiAddress() });
+  });
+
+  it("succeeds when repeated after the account is gone", async () => {
+    const session = (await signIn()).json();
+    await remove(await signedDeletion(), session.accessToken);
+
+    expect((await remove(await signedDeletion(), session.accessToken)).statusCode).toBe(204);
+    expect((await remove(await signedDeletion())).statusCode).toBe(204);
+    expect(chain.disableUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a session", async () => {
+    await signIn();
+
+    const response = await remove(await signedDeletion());
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error).toBe("invalid_token");
+    expect(db.users).toHaveLength(1);
+  });
+
+  it("rejects a sign-in signature and another wallet's session", async () => {
+    const session = (await signIn()).json();
+
+    expect((await remove(await signedDeletion(wallet, "auth"), session.accessToken)).statusCode).toBe(401);
+    expect((await remove(await signedDeletion(otherWallet), session.accessToken)).statusCode).toBe(401);
+    expect(db.users).toHaveLength(1);
+    expect(chain.disableUser).not.toHaveBeenCalled();
+  });
+
+  it("is not a way around an admin disable", async () => {
+    const session = (await signIn()).json();
+    db.users[0].status = "disabled";
+
+    expect((await remove(await signedDeletion(), session.accessToken)).statusCode).toBe(401);
+    expect(db.users).toHaveLength(1);
   });
 });

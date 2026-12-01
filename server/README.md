@@ -130,8 +130,9 @@ Design: [`design/granite-lake-trade3-onboarding-design.md`](../design/granite-la
 | `POST /auth/refresh`   | `{ refreshToken }`                                                                | A new token pair with the same session end  |
 | `POST /auth/logout`    | `{ refreshToken }`                                                                | `204`; the session is revoked               |
 | `GET /auth/wallets`    | `Authorization: Bearer <GL access token>`                                         | `{ wallets }`, every wallet on the account  |
+| `DELETE /auth/account` | Bearer GL access token, `{ userWallet, nonce, signature }`                        | `204`; the account is deleted               |
 
-The wallet signs the UTF-8 bytes of `auth:<lower-case wallet>:<nonce>` as a personal message.
+The wallet signs the UTF-8 bytes of `auth:<lower-case wallet>:<nonce>` as a personal message. For `DELETE /auth/account` it signs `delete:<lower-case wallet>:<nonce>`, with a nonce from the same `/auth/challenge`.
 
 | Variable                  | Default                  | Purpose                                                                        |
 | ------------------------- | ------------------------ | ------------------------------------------------------------------------------ |
@@ -635,15 +636,24 @@ The database does not store `domain` or `admin_wallet`; those come from env beca
 
 ## Account Deletion and Re-registration
 
-There is no self-service account deletion: logging out in the app only ends that device's session. An admin disabling a user via `PATCH /admin/users/:userId/disable` sets their `users` row to `status = 'disabled'`. It does not delete the row, and it does not free their `user_email` for a new registration — `POST /otp/request` and `POST /otp/verify` both reject an email that already has a `users` row, active or disabled, with `user_email_exists`.
+### Self-service deletion
 
-This is intentional, not an oversight. The only thing standing between "anyone who can receive an OTP at this email" and "a working on-chain identity for this domain" is possession of the inbox. That is an acceptable bar for _creating_ an identity, because it is bounded: it can only mint one capability per email, once. It is not an acceptable bar for _restoring one that was disabled_, because disabling is meant to be a deliberate act — the account holder choosing to delete their own device, or a domain admin responding to something (offboarding, a lost or compromised device, a policy violation). Letting the same low-friction, self-service OTP flow silently reverse that decision — no admin involved, no record of why the original disable happened — would mean disabling a user never actually revokes anything durably: anyone who still receives that address's mail could immediately reopen the identity on a new device. That collapses `disable` from an admin-controlled trust boundary into a formality.
+A signed-in user can delete their account from the app (`DELETE /auth/account`). The server:
 
-Concretely, this closes off a scenario worth naming: an attacker who gains transient access to a target's email inbox cannot use the disable/re-register pattern to permanently seize that person's identity slot for their own wallet outside the domain admin's view, even briefly. They can request and verify an OTP once (creating a new identity, if the email is not already registered), but they cannot make a previously-registered, since-disabled email start working with a wallet of their choosing.
+1. Calls `disable_user` for every wallet on the account. If a call fails, it re-enables the ones already disabled (best effort) and keeps the account, so the request can be repeated.
+2. Deletes the `users` row, its `user_wallets` and sessions, its `otp_sessions` and its pending challenges.
+3. Keeps `sponsor_transactions` rows, because spend caps are computed from them, under an anonymous `user_id`.
+4. Records the wallet addresses, and nothing else, in `deleted_wallets`.
 
-The tradeoff is operational: there is currently no self-service or admin path to free up a disabled email for re-registration. A person who deletes their own account is locked out of that email permanently unless an operator intervenes directly in Postgres.
+The same person can register again at once. A new wallet gets a new `UserCap`; a wallet in `deleted_wallets` is re-enabled with `enable_user` and removed from the list. Repeating the request for a deleted wallet returns `204`, so an app that missed the reply can finish.
 
-**Planned follow-up:** re-registration will go through the domain admin, not self-service. An admin who confirms the request is legitimate reassigns the email to the new wallet manually; the app gets a dedicated re-registration onboarding flow, separate from first-time signup, that this admin-mediated path drives. Neither exists yet.
+Not deleted: anything on chain (attestations, `UserCap`s, wallet addresses and user events are permanent), anything in Trade3, server logs, and files stored on the user's other phones. Those phones are only signed out.
+
+### Disabled users
+
+An admin disabling a user via `PATCH /admin/users/:userId/disable` sets their `users` row to `status = 'disabled'`. It does not delete the row, and it does not free their `user_email`. A disabled user has no valid session, so cannot delete the account to get round the block; `POST /auth/exchange`, `POST /otp/request` and `POST /otp/verify` all reject them.
+
+This is intentional. Disabling is an admin's response to something such as offboarding, a lost or compromised device or a policy violation, and a self-service flow must not silently reverse it. There is currently no admin path to free a disabled email; that needs direct operator intervention in Postgres.
 
 ## Security
 

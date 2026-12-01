@@ -210,6 +210,42 @@ void main() {
     expect(store.pendingRevoke, isNull);
   });
 
+  Future<void> deleteWith(http.Response response) =>
+      service((request) async {
+        expect(request.method, 'DELETE');
+        return response;
+      }).deleteAccount(
+        domain: 'acme.com',
+        userWallet: '0xabc',
+        nonce: 'nonce',
+        signature: 'signature',
+      );
+
+  test('account deletion succeeds only when the server confirms', () async {
+    await deleteWith(http.Response('', 204));
+    expect(paths, ['/auth/account']);
+
+    await expectLater(
+      deleteWith(_error(502, 'sui_rpc_failed')),
+      throwsA(isA<GlSessionException>()),
+    );
+  });
+
+  test('account deletion without a session asks for a new scan', () async {
+    store.session = null;
+
+    await expectLater(
+      deleteWith(_error(401, 'invalid_token')),
+      throwsA(
+        isA<GlSessionException>().having(
+          (error) => error.code,
+          'code',
+          'invalid_token',
+        ),
+      ),
+    );
+  });
+
   test('only the unlinked states block attestation', () {
     expect(GlLinkState.values.where((state) => state.blocksAttestation), [
       GlLinkState.unlinkedByUser,

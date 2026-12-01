@@ -1,6 +1,6 @@
 import { pool } from "./pool.js";
 
-type Queryable = Pick<typeof pool, "query">;
+export type Queryable = Pick<typeof pool, "query">;
 
 export type AuthUserRow = {
   userId: string;
@@ -97,6 +97,54 @@ export async function listUserWallets(userId: string, db: Queryable = pool): Pro
   );
 
   return result.rows.map((row) => row.userWallet);
+}
+
+export async function findAccount(
+  db: Queryable,
+  userId: string
+): Promise<(AuthUserRow & { userWallet: string }) | null> {
+  const result = await db.query<AuthUserRow>(`select ${AUTH_USER_COLUMNS} from users where user_id = $1`, [userId]);
+
+  return result.rows[0] ?? null;
+}
+
+export async function isDeletedWallet(userWallet: string, db: Queryable = pool): Promise<boolean> {
+  const result = await db.query(`select 1 from deleted_wallets where user_wallet = $1`, [userWallet]);
+
+  return Boolean(result.rowCount);
+}
+
+export async function forgetDeletedWallet(db: Queryable, userWallet: string): Promise<void> {
+  await db.query(`delete from deleted_wallets where user_wallet = $1`, [userWallet]);
+}
+
+/**
+ * Removes everything held about an account, all or nothing. db must be a single
+ * connection, such as the one withAdvisoryLocks provides.
+ */
+export async function deleteAccountData(
+  db: Queryable,
+  input: { userId: string; userEmail: string; wallets: string[]; anonymousUserId: string }
+): Promise<void> {
+  await db.query("begin");
+
+  try {
+    await db.query(`insert into deleted_wallets (user_wallet) select unnest($1::text[]) on conflict do nothing`, [
+      input.wallets,
+    ]);
+    await db.query(`update sponsor_transactions set user_id = $2 where user_id = $1`, [
+      input.userId,
+      input.anonymousUserId,
+    ]);
+    await db.query(`delete from otp_sessions where user_id = $1 or user_email = $2`, [input.userId, input.userEmail]);
+    await db.query(`delete from auth_challenges where user_wallet = any($1::text[])`, [input.wallets]);
+    // Cascades to user_wallets and auth_refresh_tokens.
+    await db.query(`delete from users where user_id = $1`, [input.userId]);
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
 }
 
 export async function linkTrade3User(

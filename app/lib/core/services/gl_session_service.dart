@@ -182,6 +182,8 @@ class GlSessionService {
   static const _timeout = Duration(seconds: 15);
   // add_user runs on-chain inside the exchange.
   static const _exchangeTimeout = Duration(seconds: 60);
+  // One disable_user per device on the account.
+  static const _deleteTimeout = Duration(seconds: 90);
   static const _expiryMargin = Duration(seconds: 30);
 
   final GlSessionStore store;
@@ -251,6 +253,52 @@ class GlSessionService {
       );
       throw const GlSessionException('The server sent an unexpected reply.');
     }
+  }
+
+  /// Deletes the account on the server. [signature] is the wallet's answer to
+  /// the challenge [nonce]. Returns only once the server confirms; safe to
+  /// repeat if an earlier reply was lost.
+  Future<void> deleteAccount({
+    required String domain,
+    required String userWallet,
+    required String nonce,
+    required String signature,
+  }) async {
+    const failed = GlSessionException(
+      "Couldn't delete your account. Check your connection and try again.",
+    );
+    final http.Response response;
+    try {
+      final backend = await _resolveBackend(domain);
+      response = await send(
+        domain: domain,
+        request: (authHeaders) => _httpClient
+            .delete(
+              AppUtils.otpBackendUri(backend.url, 'auth/account'),
+              headers: {..._headers(backend), ...authHeaders},
+              body: jsonEncode({
+                'userWallet': userWallet,
+                'nonce': nonce,
+                'signature': signature,
+              }),
+            )
+            .timeout(_deleteTimeout),
+      );
+    } catch (error) {
+      debugPrint('[GL] auth/account failed: ${error.runtimeType}');
+      throw failed;
+    }
+
+    if (response.statusCode == 204) {
+      return;
+    }
+    if (_errorCode(response.body) == 'invalid_token') {
+      throw const GlSessionException(
+        'Scan the Trade3 QR code first, then delete your account.',
+        code: 'invalid_token',
+      );
+    }
+    throw failed;
   }
 
   /// Every wallet on the signed-in account, one per device.

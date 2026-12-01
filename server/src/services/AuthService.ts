@@ -3,12 +3,16 @@ import { verifyPersonalMessageSignature } from "@mysten/sui/verify";
 import { env } from "../config/env.js";
 import {
   consumeChallenge,
+  deleteAccountData,
+  findAccount,
   findExchangeCandidates,
   findSessionState,
+  forgetDeletedWallet,
   insertChallenge,
   insertRefreshToken,
   insertTrade3User,
   insertUserWallet,
+  isDeletedWallet,
   linkTrade3User,
   listUserWallets,
   revokeFamily,
@@ -16,7 +20,9 @@ import {
   useRefreshToken,
   withAdvisoryLocks,
   type AuthUserRow,
+  type Queryable,
 } from "../db/authRepositories.js";
+import { pool } from "../db/pool.js";
 import { resolveUserDomain } from "../db/repositories.js";
 import { signAccessToken, verifyAccessToken } from "../utils/jwt.js";
 import { SuiService, type AddUserResult } from "./SuiService.js";
@@ -55,6 +61,11 @@ export function challengeMessage(userWallet: string, nonce: string): Buffer {
   return Buffer.from(`auth:${userWallet}:${nonce}`, "utf8");
 }
 
+/** The UTF-8 message the wallet signs to delete its account. */
+export function deletionMessage(userWallet: string, nonce: string): Buffer {
+  return Buffer.from(`delete:${userWallet}:${nonce}`, "utf8");
+}
+
 export async function createChallenge(userWallet: string): Promise<{ nonce: string; expiresAt: string }> {
   const wallet = userWallet.toLowerCase();
   const nonce = randomBytes(32).toString("base64");
@@ -75,17 +86,7 @@ export async function exchange(input: {
   // Before anything irreversible (add_user), make sure tokens can be issued.
   await jwtSecret();
   const userWallet = input.userWallet.toLowerCase();
-  const invalidSignature = () => new AuthError(401, "invalid_signature", "Wallet signature or challenge is invalid.");
-
-  try {
-    await verifyPersonalMessageSignature(challengeMessage(userWallet, input.nonce), input.signature, {
-      address: userWallet,
-    });
-  } catch {
-    throw invalidSignature();
-  }
-
-  if (!(await consumeChallenge(sha256(input.nonce), userWallet))) throw invalidSignature();
+  await answerChallenge(challengeMessage(userWallet, input.nonce), input.signature, userWallet, input.nonce);
 
   const t3 = await fetchTrade3User(baseUrl, input.trade3AccessToken);
 
@@ -104,7 +105,7 @@ export async function exchange(input: {
       // A wallet new to this account is another device: it gets its own UserCap.
       let cap = { userCapId: linked.walletCapId, txDigest: linked.walletTxDigest };
       if (!cap.userCapId) {
-        cap = await addUserOrRecover(domainOf(linked), userWallet);
+        cap = await registerWallet(db, domainOf(linked), userWallet);
         await insertUserWallet(db, {
           userId: linked.userId,
           userWallet,
@@ -149,7 +150,7 @@ export async function exchange(input: {
       };
     }
 
-    const added = await addUserOrRecover(registryDomain, userWallet);
+    const added = await registerWallet(db, registryDomain, userWallet);
     const created: AuthUserRow = {
       userId: randomUUID(),
       userEmail: t3.email,
@@ -227,6 +228,99 @@ export async function authenticate(accessToken: string): Promise<AuthenticatedUs
 /** All wallets of the signed-in account, so a device can restore the others' records. */
 export async function accountWallets(userId: string): Promise<string[]> {
   return listUserWallets(userId);
+}
+
+/**
+ * Deletes the signed-in account: disables each of its wallets on chain, then
+ * removes its data. Trade3 data and the chain's history are not touched.
+ *
+ * session is null once the account is gone. A wallet that was deleted can then
+ * still repeat the request, so an app that missed the reply can finish.
+ */
+export async function deleteAccount(input: {
+  session: AuthenticatedUser | null;
+  userWallet: string;
+  nonce: string;
+  signature: string;
+}): Promise<void> {
+  const userWallet = input.userWallet.toLowerCase();
+  const invalidToken = () => new AuthError(401, "invalid_token", "Missing or invalid access token.");
+
+  // Checked before the challenge is consumed, so the app can retry the same
+  // request with a refreshed token.
+  if (input.session ? input.session.userWallet !== userWallet : !(await isDeletedWallet(userWallet))) {
+    throw invalidToken();
+  }
+
+  await answerChallenge(deletionMessage(userWallet, input.nonce), input.signature, userWallet, input.nonce);
+  if (!input.session) return;
+
+  const { userId } = input.session;
+  const account = await findAccount(pool, userId);
+  if (!account) return;
+
+  // The lock sign-in and admin enable/disable hold.
+  await withAdvisoryLocks(account.trade3UserId ? [`t3:${account.trade3UserId}`] : [], async (db) => {
+    const current = await findAccount(db, userId);
+    if (!current) return;
+    // Deleting must not be a way around an admin's disable.
+    assertActive(current);
+
+    const listed = await listUserWallets(userId, db);
+    const wallets = listed.length ? listed : [current.userWallet];
+    await disableWallets(domainOf(current), wallets);
+    await deleteAccountData(db, {
+      userId,
+      userEmail: current.userEmail,
+      wallets,
+      anonymousUserId: `deleted:${randomUUID()}`,
+    });
+  });
+}
+
+// All or nothing: on a failure the wallets already disabled are enabled again,
+// as the account stays. One at a time: they all spend the admin wallet's gas.
+async function disableWallets(domain: string, wallets: string[]): Promise<void> {
+  const disabled: string[] = [];
+
+  try {
+    for (const userWallet of wallets) {
+      await sui().disableUser({ domain, userWallet });
+      disabled.push(userWallet);
+    }
+  } catch (error) {
+    for (const userWallet of disabled) {
+      // Best effort; repeating the deletion works either way.
+      await sui()
+        .enableUser({ domain, userWallet })
+        .catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+// A wallet from a deleted account is still registered on chain, but disabled.
+async function registerWallet(db: Queryable, domain: string, userWallet: string): Promise<AddUserResult> {
+  const added = await addUserOrRecover(domain, userWallet);
+
+  if (await isDeletedWallet(userWallet, db)) {
+    await sui().enableUser({ domain, userWallet });
+    await forgetDeletedWallet(db, userWallet);
+  }
+
+  return added;
+}
+
+async function answerChallenge(message: Buffer, signature: string, userWallet: string, nonce: string): Promise<void> {
+  const invalidSignature = () => new AuthError(401, "invalid_signature", "Wallet signature or challenge is invalid.");
+
+  try {
+    await verifyPersonalMessageSignature(message, signature, { address: userWallet });
+  } catch {
+    throw invalidSignature();
+  }
+
+  if (!(await consumeChallenge(sha256(nonce), userWallet))) throw invalidSignature();
 }
 
 async function issueTokens(

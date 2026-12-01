@@ -229,6 +229,16 @@ An expired access token is not one of them: it is refreshed silently. Only a def
 
 **Limit to accept:** the block is in the app. Attestations go straight to the chain with the user's own wallet and `UserCap`, and unlinking changes neither. The server stops sponsoring gas, but a modified app, or an imported key, could still attest. Blocking on-chain would need `disable_user` on unlink and `enable_user` on relink, kept separate from admin disables.
 
+### 5.7 Account deletion
+
+Google Play requires a way to delete an account created from the app. `DELETE /auth/account` (GL access token plus a signature over `delete:<wallet>:<nonce>`) disables every wallet of the account on chain and deletes its server data. The same person can register again at once.
+
+- The app wipes only the phone it was requested from, and only after the server confirms. It is blocked while that phone has captures not yet verified.
+- Other phones are signed out and keep their files. The server cannot reach them, and does not ask them to wipe.
+- Trade3 data and chain history are not affected.
+
+Server details: `server/README.md` → "Account Deletion and Re-registration".
+
 ## 6. Restore after reinstall
 
 The chain says **what was attested**; Trade3 holds **the files**.

@@ -137,12 +137,6 @@ function bcsEncodeVectorU8(bytes: Uint8Array): string {
   return Buffer.from(encoded).toString("base64");
 }
 
-function bcsEncodeAddress(address: string): string {
-  const hex = normalizeHex(address).padStart(64, "0");
-  const bytes = hex.match(/.{2}/g)?.map((byte) => parseInt(byte, 16)) ?? [];
-  return Buffer.from(Uint8Array.from(bytes)).toString("base64");
-}
-
 function decodeVector(value: unknown): { hex: string; decoded: string } {
   const bytes = parseVectorU8(value);
   if (!bytes) return { hex: "", decoded: "" };
@@ -581,23 +575,6 @@ async function getDomainAdminWallet(domain: string | null, rpcUrl: string): Prom
   return record?.adminWallet ?? null;
 }
 
-// Registration writes DomainRecord.users[wallet] = true but emits no event
-// for it, so a freshly-enrolled user with no enable/disable history has no
-// event trail to derive standing from. Read the live flag off the Registry
-// for that case instead of reporting it as unavailable.
-async function getRegistryEnabledFlag(domain: string, userWallet: string, rpcUrl: string): Promise<boolean | null> {
-  const record = await getRegistryDomainRecord(domain, rpcUrl);
-  if (!record?.usersTableId) return null;
-
-  const result = await suiRpcCall<{ json: unknown }>(
-    "suix_getDynamicFieldObject",
-    [record.usersTableId, { type: "address", bcs: bcsEncodeAddress(userWallet) }],
-    rpcUrl
-  );
-
-  return typeof result.json === "boolean" ? result.json : null;
-}
-
 async function latestStatusTimestamp(params: {
   eventTypes: string[];
   userWallet: string;
@@ -693,13 +670,10 @@ async function getEnabledAtAttestation(params: {
   ]);
 
   if (latestEnabledTimestampMs === null && latestDisabledTimestampMs === null) {
-    // No enable/disable event exists before this attestation — the common
-    // case for a user who has never been toggled since registration, since
-    // add_user sets the flag without emitting an event for it. Fall
-    // back to the Registry's live flag rather than reporting unavailable.
-    const registryValue = await getRegistryEnabledFlag(params.domain, params.userWallet, params.rpcUrl);
+    // Never toggled before this attestation, so still as add_user left them:
+    // enabled. The live Registry flag would apply a later disable backwards.
     return {
-      value: registryValue,
+      value: true,
       latestEnabledTimestampMs,
       latestDisabledTimestampMs,
     };

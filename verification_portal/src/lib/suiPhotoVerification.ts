@@ -270,12 +270,6 @@ function bcsEncodeVectorU8(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...encoded));
 }
 
-function bcsEncodeAddress(address: string): string {
-  const hex = normalizeHex(address).padStart(64, "0");
-  const bytes = hex.match(/.{2}/g)?.map((byte) => parseInt(byte, 16)) ?? [];
-  return btoa(String.fromCharCode(...bytes));
-}
-
 function tryDecodeUtf8(bytes: Uint8Array): string {
   if (bytes.length === 0) return "";
   try {
@@ -675,22 +669,6 @@ async function getDomainAdminWallet(domain: string | null): Promise<string | nul
   return record?.adminWallet ?? null;
 }
 
-// Registration writes DomainRecord.users[wallet] = true but emits no event
-// for it, so a freshly-enrolled user with no enable/disable history has no
-// event trail to derive standing from. Read the live flag off the Registry
-// for that case instead of reporting it as unavailable.
-async function getRegistryEnabledFlag(domain: string, userWallet: string): Promise<boolean | null> {
-  const record = await getRegistryDomainRecord(domain);
-  if (!record?.usersTableId) return null;
-
-  const result = await suiRpcCall<{ json: unknown }>("suix_getDynamicFieldObject", [
-    record.usersTableId,
-    { type: "address", bcs: bcsEncodeAddress(userWallet) },
-  ]);
-
-  return typeof result.json === "boolean" ? result.json : null;
-}
-
 type StatusPoint = {
   enabled: boolean;
   timestampMs: number;
@@ -790,11 +768,9 @@ async function getEnabledAtAttestation(params: {
   ]);
 
   if (!enabledPoint && !disabledPoint) {
-    // No enable/disable event exists before this attestation — the common
-    // case for a user who has never been toggled since registration, since
-    // add_user sets the flag without emitting an event for it. Fall
-    // back to the Registry's live flag rather than reporting unavailable.
-    return getRegistryEnabledFlag(params.domain, params.userWallet);
+    // Never toggled before this attestation, so still as add_user left them:
+    // enabled. The live Registry flag would apply a later disable backwards.
+    return true;
   }
   if (enabledPoint && !disabledPoint) {
     return true;

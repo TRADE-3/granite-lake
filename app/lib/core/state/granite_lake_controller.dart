@@ -331,6 +331,15 @@ class GraniteLakeController extends ChangeNotifier {
       )
       .length;
 
+  /// Verified records whose file has not reached Trade3 yet.
+  int get pendingTrade3UploadCount => _attestationHistory
+      .where(
+        (record) =>
+            !record.isAttestationPending &&
+            record.trade3UploadStatus?.toUpperCase() == 'PENDING',
+      )
+      .length;
+
   bool get pendingAttestationsNeedUnlock =>
       pendingAttestationCount > 0 && !hasActiveSession;
 
@@ -1103,6 +1112,76 @@ class GraniteLakeController extends ChangeNotifier {
 
   Future<void> resetForBiometricInvalidation() async {
     await _resetAppState(GraniteLakeSecureStateService.biometricChangedMessage);
+  }
+
+  /// Deletes the account on the server, then wipes this phone. Nothing local
+  /// is removed unless the server confirms. Other phones keep their files and
+  /// are only signed out.
+  Future<ActionResult> deleteAccount() async {
+    final claim = _photoAttestationClaim;
+    final identity = _identity;
+    if (claim == null || identity == null) {
+      return const ActionResult.failure('Link your account first.');
+    }
+    // Wiping would lose evidence that was never verified.
+    if (pendingAttestationCount > 0) {
+      return const ActionResult.failure(
+        'Submit your pending captures before deleting your account.',
+      );
+    }
+
+    final hadActiveSession = hasActiveSession;
+    try {
+      if (!hadActiveSession) {
+        final unlock = await startSession(
+          promptTitle: 'Confirm account deletion',
+          promptSubtitle: 'Verify biometrics to delete your account.',
+        );
+        if (!unlock.isSuccess) {
+          return unlock;
+        }
+      }
+      final signingKey = _sessionSigningKey;
+      if (signingKey == null) {
+        return const ActionResult.failure(
+          'Your secure signing key is locked. Try again.',
+        );
+      }
+      final wallet = identity.walletAddress.toLowerCase();
+      final nonce = await _glSession.requestChallenge(
+        domain: claim.domain,
+        userWallet: wallet,
+      );
+      final signature = SuiEd25519Account(signingKey)
+          .signPersonalMessage(utf8.encode('delete:$wallet:$nonce'))
+          .toVariantBcsBase64();
+      await _glSession.deleteAccount(
+        domain: claim.domain,
+        userWallet: wallet,
+        nonce: nonce,
+        signature: signature,
+      );
+    } on GlSessionException catch (error) {
+      // The challenge step words its failures for linking.
+      return ActionResult.failure(
+        error.code == 'invalid_token'
+            ? error.userMessage
+            : "Couldn't delete your account. Check your connection and try again.",
+      );
+    } catch (error) {
+      debugPrint('[Delete] account deletion failed: ${error.runtimeType}');
+      return const ActionResult.failure(
+        "Couldn't delete your account. Check your connection and try again.",
+      );
+    } finally {
+      if (!hadActiveSession) {
+        await endSession();
+      }
+    }
+
+    await _dropTrade3Session();
+    await _resetAppState(GraniteLakeSecureStateService.accountDeletedMessage);
+    return const ActionResult.success();
   }
 
   Future<void> _resetAppState(String notice) async {
