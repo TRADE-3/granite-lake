@@ -60,10 +60,13 @@ export async function findExchangeCandidates(
 ): Promise<AuthUserRow[]> {
   const result = await db.query<AuthUserRow>(
     `
-      select ${AUTH_USER_COLUMNS}, w.user_cap_id as "walletCapId", w.add_user_tx_digest as "walletTxDigest"
+      select ${AUTH_USER_COLUMNS}, wallet_cap_id as "walletCapId", wallet_tx_digest as "walletTxDigest"
       from users
+      -- Renamed so they do not clash with the users columns of the same name.
       left join (
-        select user_id as wallet_user_id, user_cap_id, add_user_tx_digest from user_wallets where user_wallet = $2
+        select user_id as wallet_user_id, user_cap_id as wallet_cap_id, add_user_tx_digest as wallet_tx_digest
+        from user_wallets
+        where user_wallet = $2
       ) w on w.wallet_user_id = users.user_id
       where trade3_user_id = $1 or user_email = $3 or w.wallet_user_id is not null
     `,
