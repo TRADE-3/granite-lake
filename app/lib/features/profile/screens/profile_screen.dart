@@ -21,7 +21,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool _isDeletingAccount = false;
   bool _isUnlinkingTrade3 = false;
 
   @override
@@ -270,12 +269,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 28),
-          _DangerZoneCard(
-            isDeleting: _isDeletingAccount,
-            pendingCount: controller.pendingAttestationCount,
-            onDelete: () => _confirmDeleteAccount(controller),
-          ),
           const SizedBox(height: 14),
           Center(
             child: Text(
@@ -310,88 +303,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ];
   }
 
-  Future<void> _confirmDeleteAccount(GraniteLakeController controller) async {
-    // Defensive re-check: the button itself is disabled while any
-    // submission is pending (see _DangerZoneCard), but this guards the
-    // actual deletion regardless of how it's triggered - resetApplicationState
-    // wipes local capture history unconditionally, and a pending row is
-    // evidence that was captured but never actually anchored on-chain yet,
-    // so it must never be silently discarded.
-    if (controller.pendingAttestationCount > 0) {
-      return;
-    }
-
-    final shouldDelete = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.surfaceElevated,
-          title: Row(
-            children: [
-              Icon(Icons.warning_rounded, color: AppColors.statusError),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Delete account?',
-                  style: AppTextStyles.headlineMedium,
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            'This removes registration, identity keys, biometric binding, secure session state, projects, and local capture history from this device.',
-            style: AppTextStyles.bodyMedium.copyWith(
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(
-                'CANCEL',
-                style: AppTextStyles.buttonText.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: Text(
-                'DELETE',
-                style: AppTextStyles.buttonText.copyWith(
-                  color: AppColors.statusError,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (shouldDelete != true || !mounted) {
-      return;
-    }
-
-    setState(() => _isDeletingAccount = true);
-    final result = await controller.deleteAccount();
-    if (!mounted) {
-      return;
-    }
-    setState(() => _isDeletingAccount = false);
-    if (!result.isSuccess) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(result.message ?? 'Could not delete your account.'),
-          ),
-        );
-      return;
-    }
-    GoRouter.of(context).go(AppRoutes.welcome);
-  }
-
   Future<void> _confirmUnlinkTrade3(GraniteLakeController controller) async {
     final shouldUnlink = await showDialog<bool>(
       context: context,
@@ -400,14 +311,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
           backgroundColor: AppColors.surfaceElevated,
           title: Row(
             children: [
-              Icon(Icons.link_off_rounded, color: AppColors.textWarning),
+              Icon(Icons.logout_rounded, color: AppColors.textWarning),
               const SizedBox(width: 10),
-              const Expanded(child: Text('Unlink Trade3 account?')),
+              const Expanded(child: Text('Log out?')),
             ],
           ),
           content: Text(
-            'You will not be able to capture or verify anything until you scan '
-            'a new Trade3 QR code. Your history and files stay on this phone.',
+            'This logs out this phone only. You cannot capture or verify anything '
+            'until you scan a new Trade3 QR code. Your history and files stay '
+            'on this phone.',
             style: AppTextStyles.bodyMedium.copyWith(
               color: AppColors.textSecondary,
               height: 1.5,
@@ -426,7 +338,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(
-                'UNLINK',
+                'LOG OUT',
                 style: AppTextStyles.buttonText.copyWith(
                   color: AppColors.textWarning,
                 ),
@@ -451,15 +363,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text(result.message ?? 'Could not unlink your account.'),
-          ),
+          SnackBar(content: Text(result.message ?? 'Could not log you out.')),
         );
       return;
     }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Trade3 account unlinked')));
+      ..showSnackBar(const SnackBar(content: Text('Logged out')));
   }
 }
 
@@ -548,10 +458,10 @@ class _Trade3AccountTile extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.link_off_rounded, size: 16),
+                      const Icon(Icons.logout_rounded, size: 16),
                       const SizedBox(width: 6),
                       Text(
-                        'UNLINK',
+                        'LOG OUT',
                         style: AppTextStyles.buttonText.copyWith(
                           fontSize: 12,
                           letterSpacing: 0.4,
@@ -570,156 +480,6 @@ class _Trade3AccountTile extends StatelessWidget {
                   icon: const Icon(Icons.link_rounded, size: 16),
                   label: Text('LINK', style: AppTextStyles.buttonText),
                 ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A "danger zone" treatment for account deletion - set apart from the rest
-/// of the profile with its own tinted card, warning header, and filled
-/// (rather than plain outlined) button, so the destructive action reads with
-/// appropriate visual weight instead of blending in as just another row.
-/// Also the one place that enforces "no pending submissions" - blocking the
-/// button and explaining why, rather than letting the crew tap it and get an
-/// unexplained rejection.
-class _DangerZoneCard extends StatelessWidget {
-  const _DangerZoneCard({
-    required this.isDeleting,
-    required this.pendingCount,
-    required this.onDelete,
-  });
-
-  final bool isDeleting;
-  final int pendingCount;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final isBlocked = pendingCount > 0;
-    final contentColor = (isDeleting || isBlocked)
-        ? AppColors.textMuted
-        : AppColors.actionText;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.statusError.withAlpha(16),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.statusError.withAlpha(70)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.statusError.withAlpha(28),
-                ),
-                child: Icon(
-                  Icons.warning_rounded,
-                  size: 18,
-                  color: AppColors.statusError,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                'DANGER ZONE',
-                style: AppTextStyles.labelMedium.copyWith(
-                  color: AppColors.statusError,
-                  letterSpacing: 1.4,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Deleting your account permanently removes your identity keys, biometric binding, and local capture history from this device. This cannot be undone.',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: AppColors.textSecondary,
-              height: 1.5,
-            ),
-          ),
-          if (isBlocked) ...[
-            const SizedBox(height: 14),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceElevated,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderActive),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.hourglass_top_rounded,
-                    size: 16,
-                    color: AppColors.textWarning,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      pendingCount == 1
-                          ? '1 capture is still pending submission. Submit or resolve it before deleting your account, so it isn\'t lost.'
-                          : '$pendingCount captures are still pending submission. Submit or resolve them before deleting your account, so they aren\'t lost.',
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textWarning,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: (isDeleting || isBlocked) ? null : onDelete,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.statusError,
-                disabledBackgroundColor: AppColors.statusError.withAlpha(40),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                elevation: 0,
-              ),
-              icon: isDeleting
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: contentColor,
-                      ),
-                    )
-                  : Icon(
-                      isBlocked
-                          ? Icons.lock_outline_rounded
-                          : Icons.delete_forever_rounded,
-                      color: contentColor,
-                    ),
-              label: Text(
-                isDeleting
-                    ? 'DELETING ACCOUNT'
-                    : isBlocked
-                    ? 'RESOLVE PENDING SUBMISSIONS FIRST'
-                    : 'DELETE ACCOUNT',
-                style: AppTextStyles.buttonText.copyWith(color: contentColor),
-              ),
-            ),
-          ),
         ],
       ),
     );

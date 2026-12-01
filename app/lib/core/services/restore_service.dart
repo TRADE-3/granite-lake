@@ -44,14 +44,15 @@ class _Document {
   final Trade3HierarchyDocument document;
 }
 
-/// Rebuilds history after a wallet import. Trade3 says which hashes were
-/// pinned through Granite; only those this wallet attested on-chain are the
-/// user's own. The chain supplies what was attested and Trade3 the file's name
+/// Rebuilds history for [walletAddresses]: this phone's wallet after an import,
+/// or the account's other wallets. Trade3 says which hashes were pinned through
+/// Granite; only those one of these wallets attested on-chain are the user's.
+/// [publicKeyHex] is empty when the wallet's key is not on this phone. The chain supplies what was attested and Trade3 the file's name
 /// and place in the hierarchy. The files themselves cannot be downloaded.
 RestorePlan buildRestorePlan({
   required List<Trade3MasterContract> contracts,
   required List<AttestationEvent> events,
-  required String walletAddress,
+  required Set<String> walletAddresses,
   required String publicKeyHex,
   required Set<String> existingHashes,
   required DateTime now,
@@ -87,13 +88,13 @@ RestorePlan buildRestorePlan({
 
   // The same hash can be attested twice: keep the first, the original proof.
   final attested = <String, AttestationEvent>{};
-  final wallet = walletAddress.toLowerCase();
+  final wallets = {for (final wallet in walletAddresses) wallet.toLowerCase()};
   for (final event in events) {
     final isFile = event.type.endsWith('::FileAttested');
     if (!isFile && !event.type.endsWith('::PhotoAttested')) {
       continue;
     }
-    if ('${event.json['user_wallet']}'.toLowerCase() != wallet) {
+    if (!wallets.contains('${event.json['user_wallet']}'.toLowerCase())) {
       continue;
     }
     final hash = _normalizeHash(
@@ -137,7 +138,7 @@ RestorePlan buildRestorePlan({
       hash: hash,
       event: event,
       match: match,
-      walletAddress: walletAddress,
+      walletAddress: '${event.json['user_wallet']}',
       publicKeyHex: publicKeyHex,
       now: now,
     );

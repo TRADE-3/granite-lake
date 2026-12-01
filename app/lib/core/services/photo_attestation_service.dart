@@ -386,8 +386,6 @@ class PhotoAttestationService {
     }
   }
 
-  static const Duration _deactivationRequestTimeout = Duration(seconds: 5);
-
   /// Tells the backend that this device deleted its local account, so the
   /// server (and the on-chain enabled flag) stop listing the user as
   /// active. Throws on any failure; the caller must not delete the local
@@ -422,84 +420,6 @@ class PhotoAttestationService {
     final email = (_decodeJsonPayload(response.body)['userEmail'] as String?)
         ?.trim();
     return email == null || email.isEmpty ? null : email;
-  }
-
-  Future<void> deactivateUser({
-    required String domain,
-    required String userId,
-    required SuiED25519PrivateKey signingKey,
-  }) async {
-    final backendConfig = await AppUtils.resolveOtpBackendConfig(
-      domain: domain,
-    );
-    final headers = {
-      'Content-Type': 'application/json; charset=utf-8',
-      AppUtils.appApiKeyHeader: backendConfig.apiKey,
-    };
-
-    final challengeResponse = await GlSessionService.shared.send(
-      domain: domain,
-      request: (auth) => _httpClient
-          .post(
-            AppUtils.otpBackendUri(
-              backendConfig.url,
-              'otp/$userId/deactivate/challenge',
-            ),
-            headers: {...headers, ...auth},
-            body: jsonEncode(const <String, dynamic>{}),
-          )
-          .timeout(_deactivationRequestTimeout),
-    );
-    final challengePayload = _decodeJsonPayload(challengeResponse.body);
-    // The server only deactivates a signed-in account.
-    if (challengeResponse.statusCode == 401 &&
-        challengePayload['error'] == 'invalid_token') {
-      const message =
-          'Scan the Trade3 QR code first, then delete your account.';
-      throw const PhotoAttestationException(
-        userMessage: message,
-        rawMessage: message,
-      );
-    }
-    if (challengeResponse.statusCode < 200 ||
-        challengeResponse.statusCode >= 300) {
-      final message =
-          _readBackendMessage(challengePayload) ?? 'Deactivation failed.';
-      throw PhotoAttestationException(
-        userMessage: message,
-        rawMessage: message,
-      );
-    }
-    final nonce = (challengePayload['nonce'] as String? ?? '').trim();
-    if (nonce.isEmpty) {
-      throw const PhotoAttestationException(
-        userMessage: 'Deactivation failed.',
-        rawMessage: 'Deactivation challenge response is missing nonce.',
-      );
-    }
-
-    final signature = SuiEd25519Account(signingKey)
-        .signPersonalMessage(utf8.encode('deactivate:$userId:$nonce'))
-        .toVariantBcsBase64();
-    final response = await GlSessionService.shared.send(
-      domain: domain,
-      request: (auth) => _httpClient
-          .patch(
-            AppUtils.otpBackendUri(backendConfig.url, 'otp/$userId/deactivate'),
-            headers: {...headers, ...auth},
-            body: jsonEncode({'userWalletSignature': signature}),
-          )
-          .timeout(_deactivationRequestTimeout),
-    );
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final payload = _decodeJsonPayload(response.body);
-      final message = _readBackendMessage(payload) ?? 'Deactivation failed.';
-      throw PhotoAttestationException(
-        userMessage: message,
-        rawMessage: message,
-      );
-    }
   }
 
   Future<PhotoAttestationSubmissionResult> attestPhoto({
@@ -1753,14 +1673,6 @@ class PhotoAttestationService {
       return Map<String, dynamic>.from(decoded);
     }
     throw const FormatException('Backend response body was not a JSON object.');
-  }
-
-  String? _readBackendMessage(Map<String, dynamic> payload) {
-    final message = (payload['message'] as String?)?.trim();
-    if (message != null && message.isNotEmpty) {
-      return message;
-    }
-    return null;
   }
 
   bool _addressesMatch(String? left, String? right) {

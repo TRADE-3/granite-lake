@@ -253,6 +253,35 @@ class GlSessionService {
     }
   }
 
+  /// Every wallet on the signed-in account, one per device.
+  Future<List<String>> listWallets({required String domain}) async {
+    const failed = GlSessionException(
+      "Couldn't get your other devices. Try again in a moment.",
+    );
+    try {
+      final backend = await _resolveBackend(domain);
+      final response = await send(
+        domain: domain,
+        request: (authHeaders) => _httpClient
+            .get(
+              AppUtils.otpBackendUri(backend.url, 'auth/wallets'),
+              headers: {..._headers(backend), ...authHeaders},
+            )
+            .timeout(_timeout),
+      );
+      if (response.statusCode != 200) {
+        throw failed;
+      }
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      return [for (final wallet in payload['wallets'] as List) '$wallet'];
+    } on GlSessionException {
+      rethrow;
+    } catch (error) {
+      debugPrint('[GL] auth/wallets failed: ${error.runtimeType}');
+      throw failed;
+    }
+  }
+
   /// Runs a server request with the access token when there is a session,
   /// refreshing first if it has expired and retrying once if it is rejected.
   Future<http.Response> send({
@@ -465,8 +494,6 @@ class GlSessionService {
         return "Your Trade3 account doesn't have access. Ask your company admin.";
       case 'user_disabled':
         return 'This account has been disabled. Ask your company admin.';
-      case 'wallet_mismatch':
-        return 'This account was set up with a different secure ID. Use your recovery key to restore it.';
       case 'account_conflict':
         return 'This email or secure ID belongs to another account. Ask your company admin.';
       case 'trade3_unauthorized':

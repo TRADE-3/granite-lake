@@ -56,6 +56,17 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return handleAuthErrors(request, reply, async () => reply.send(await authService.refresh(body.data.refreshToken)));
   });
 
+  app.get("/auth/wallets", async (request, reply) => {
+    if (rateLimited(request, reply, authRefreshLimiter, "wallets")) return reply;
+    const token = readBearerToken(request);
+    const user = token ? await authService.authenticate(token) : null;
+    if (!user) {
+      return reply.status(401).send({ error: "invalid_token", message: "Missing or invalid access token." });
+    }
+
+    return reply.send({ wallets: await authService.accountWallets(user.userId) });
+  });
+
   // Succeeds for unknown tokens too, so retrying an unlink is always safe.
   app.post("/auth/logout", options, async (request, reply) => {
     if (rateLimited(request, reply, authRefreshLimiter, "logout")) return reply;

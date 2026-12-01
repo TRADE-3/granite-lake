@@ -93,7 +93,7 @@ The check runs on every exchange, including for known users. GL refresh does not
 | ------------------------------------------------------ | ----------------------------------------------------------------- |
 | Known T3 id, disabled                                  | `403 user_disabled`                                               |
 | Known T3 id, same wallet                               | Issue tokens. No chain call (this is the reinstall + import case) |
-| Known T3 id, different wallet                          | `409 wallet_mismatch`: import your recovery key                   |
+| Known T3 id, different wallet                          | Another device: `add_user`, same account                          |
 | New T3 id, email and wallet match an existing OTP user | Link the T3 id to that user, then apply the rules above           |
 | New T3 id, email or wallet belongs to someone else     | `409`                                                             |
 | New T3 id, new wallet                                  | `add_user`, create the row, issue tokens                          |
@@ -115,7 +115,6 @@ Matching an old user by email alone is never enough; the wallet signature must m
 | Route                               | Change                                                                  |
 | ----------------------------------- | ----------------------------------------------------------------------- |
 | `/sponsor/*`                        | Require the GL access token; `userWallet` must equal the token's wallet |
-| `/otp/:userId/deactivate*`          | Require the token for that user; keep the wallet signature              |
 | `GET /otp/:userId` (email backfill) | Own record only                                                         |
 | `/otp/request`, `/otp/verify`       | Behind `OTP_ENABLED`; off once the new app is rolled out                |
 | `/utc`                              | Unchanged: app key only                                                 |
@@ -190,7 +189,7 @@ Store them in the existing `employees` table (database migration `15`):
 | Position      | `user.position`     | `position`          | New                             |
 | Not shown     | `user.company_id`   | `trade3_company_id` | New                             |
 
-- "User ID" is the Trade3 id. `employee_id` stays the GL user id, which attestation and deactivation use.
+- "User ID" is the Trade3 id. `employee_id` stays the GL user id, which attestation uses.
 - `saveClaimedEmployee` currently keeps the old name and role (placeholders). It must write the values from the server.
 - `tenant_name` and `company_domain` keep holding the registry domain. The company name is not the on-chain domain and is not used in attestations.
 - Format the role for reading (`OWNER` → "Owner"). Hide a row with no value, for example for OTP users who have not linked Trade3.

@@ -8,7 +8,9 @@ import {
   insertChallenge,
   insertRefreshToken,
   insertTrade3User,
+  insertUserWallet,
   linkTrade3User,
+  listUserWallets,
   revokeFamily,
   revokeFamilyOfToken,
   useRefreshToken,
@@ -97,16 +99,27 @@ export async function exchange(input: {
 
     if (linked) {
       assertActive(linked);
-      if (linked.userWallet !== userWallet) {
-        throw new AuthError(409, "wallet_mismatch", "This account uses a different wallet. Import your recovery key.");
+      if (rows.some((row) => row !== linked && row.walletCapId)) throw accountConflict();
+
+      // A wallet new to this account is another device: it gets its own UserCap.
+      let cap = { userCapId: linked.walletCapId, txDigest: linked.walletTxDigest };
+      if (!cap.userCapId) {
+        cap = await addUserOrRecover(domainOf(linked), userWallet);
+        await insertUserWallet(db, {
+          userId: linked.userId,
+          userWallet,
+          userCapId: cap.userCapId!,
+          addUserTxDigest: cap.txDigest!,
+        });
       }
+
       await linkTrade3User(db, {
         userId: linked.userId,
         trade3UserId: t3.id,
         trade3CompanyId: t3.companyId,
         registryDomain: domainOf(linked),
       });
-      return linked;
+      return { ...linked, userWallet, userCapId: cap.userCapId!, addUserTxDigest: cap.txDigest! };
     }
 
     // An OTP user is claimed only when email AND wallet (already proven by
@@ -116,12 +129,10 @@ export async function exchange(input: {
       const sameAccount =
         rows.length === 1 &&
         existing.trade3UserId === null &&
-        existing.userWallet === userWallet &&
+        Boolean(existing.walletCapId) &&
         existing.userEmail === t3.email;
 
-      if (!sameAccount) {
-        throw new AuthError(409, "account_conflict", "This email or wallet belongs to another account.");
-      }
+      if (!sameAccount) throw accountConflict();
 
       assertActive(existing);
       await linkTrade3User(db, {
@@ -130,7 +141,12 @@ export async function exchange(input: {
         trade3CompanyId: t3.companyId,
         registryDomain: domainOf(existing),
       });
-      return existing;
+      return {
+        ...existing,
+        userWallet,
+        userCapId: existing.walletCapId!,
+        addUserTxDigest: existing.walletTxDigest!,
+      };
     }
 
     const added = await addUserOrRecover(registryDomain, userWallet);
@@ -208,6 +224,11 @@ export async function authenticate(accessToken: string): Promise<AuthenticatedUs
   return { userId: claims.sub, userWallet: state.userWallet };
 }
 
+/** All wallets of the signed-in account, so a device can restore the others' records. */
+export async function accountWallets(userId: string): Promise<string[]> {
+  return listUserWallets(userId);
+}
+
 async function issueTokens(
   userId: string,
   userWallet: string,
@@ -217,7 +238,13 @@ async function issueTokens(
   const secret = await jwtSecret();
   const refreshToken = randomBytes(32).toString("base64url");
 
-  await insertRefreshToken({ tokenHash: sha256(refreshToken), userId, familyId, expiresAt: refreshExpiresAt });
+  await insertRefreshToken({
+    tokenHash: sha256(refreshToken),
+    userId,
+    userWallet,
+    familyId,
+    expiresAt: refreshExpiresAt,
+  });
 
   const iat = Math.floor(Date.now() / 1000);
   // An access token never outlives its session.
@@ -246,6 +273,10 @@ async function addUserOrRecover(domain: string, userWallet: string): Promise<Add
     if (existing) return existing;
     throw error;
   }
+}
+
+function accountConflict(): AuthError {
+  return new AuthError(409, "account_conflict", "This email or wallet belongs to another account.");
 }
 
 function assertActive(user: AuthUserRow): void {

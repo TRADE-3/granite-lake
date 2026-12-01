@@ -101,7 +101,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = GraniteLakeScope.of(context);
-    final captures = controller.attestationHistory;
+    final captures = controller.ownAttestationHistory;
     final projectTitlesById = {
       for (final project in controller.projects)
         project.projectId: project.title,
@@ -154,6 +154,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
                     ),
                   ),
+                  _HeaderIconButton(
+                    icon: Icons.devices_rounded,
+                    tooltip: 'Other devices',
+                    onTap: () => context.push(AppRoutes.otherDevices),
+                  ),
+                  const SizedBox(width: 8),
                   _HeaderIconButton(
                     icon: _isSearchVisible
                         ? Icons.close_rounded
@@ -575,9 +581,11 @@ class _HeaderIconButton extends StatelessWidget {
     this.onTap,
     this.menuItems,
     this.onSelected,
+    this.tooltip,
   });
 
   final IconData icon;
+  final String? tooltip;
   final VoidCallback? onTap;
   final List<PopupMenuEntry<String>>? menuItems;
   final ValueChanged<String>? onSelected;
@@ -603,11 +611,13 @@ class _HeaderIconButton extends StatelessWidget {
       );
     }
 
-    return InkWell(
+    final tappable = InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: button,
     );
+    final label = tooltip;
+    return label == null ? tappable : Tooltip(message: label, child: tappable);
   }
 }
 

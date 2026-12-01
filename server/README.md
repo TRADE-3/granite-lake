@@ -129,6 +129,7 @@ Design: [`design/granite-lake-trade3-onboarding-design.md`](../design/granite-la
 | `POST /auth/exchange`  | `Authorization: Bearer <Trade3 access token>`, `{ userWallet, nonce, signature }` | Tokens, `userCapId`, `domain` and `profile` |
 | `POST /auth/refresh`   | `{ refreshToken }`                                                                | A new token pair with the same session end  |
 | `POST /auth/logout`    | `{ refreshToken }`                                                                | `204`; the session is revoked               |
+| `GET /auth/wallets`    | `Authorization: Bearer <GL access token>`                                         | `{ wallets }`, every wallet on the account  |
 
 The wallet signs the UTF-8 bytes of `auth:<lower-case wallet>:<nonce>` as a personal message.
 
@@ -392,49 +393,6 @@ Success:
 }
 ```
 
-### `POST /otp/:userId/deactivate/challenge`
-
-Step 1 of self-service deactivation. Issues a single-use challenge (valid 5 minutes) for the registered user. Returns `404` if the user does not exist. Gated by `x-app-api-key`.
-
-```json
-{
-  "userId": "3cb8c8a1-69da-4efe-8a78-4d51cfc2df48",
-  "nonce": "<base64>",
-  "expiresAt": "2026-06-05T05:36:00.000Z"
-}
-```
-
-The wallet registered for the user must sign the UTF-8 bytes of `deactivate:<userId>:<nonce>` as a Sui personal message.
-
-### `PATCH /otp/:userId/deactivate`
-
-Step 2 of self-service deactivation: verifies the wallet signature over the challenge, submits on-chain `disable_user`, then marks the user as disabled in Postgres. Called by the app when a user deletes their local account, so the server and chain stop listing them as active. Gated by `x-app-api-key` (not `x-admin-api-key`) **and** by proof of wallet ownership, so the API key plus a known `userId` is not enough to disable someone else. The challenge is consumed on success and cannot be replayed. A missing, expired or invalid signature returns `401 invalid_signature`.
-
-Headers:
-
-```http
-x-app-api-key: <APP_API_KEY>
-```
-
-Body:
-
-```json
-{ "userWalletSignature": "<serialized Sui signature>" }
-```
-
-Success:
-
-```json
-{
-  "message": "User disabled successfully.",
-  "user": {
-    "userId": "3cb8c8a1-69da-4efe-8a78-4d51cfc2df48",
-    "status": "disabled",
-    "disableUserTxDigest": "8s..."
-  }
-}
-```
-
 ### `GET /admin/users`
 
 Lists users for this domain container.
@@ -523,6 +481,10 @@ Errors:
 - `400 bad_request` — `by` is missing or not one of the allowed values, or `value` is empty.
 - `401 unauthorized` — missing or invalid admin API key.
 - `404 not_found` — no user matches.
+
+### Multiple devices
+
+One account (a `users` row, one email) can hold many wallets, one per device, listed in `user_wallets`. When a known Trade3 user signs in with a new wallet, `/auth/exchange` calls `add_user` for it, so each wallet has its own `UserCap`. Disabling or enabling a user applies to **all** of their wallets; if any chain call fails, the account's status is left unchanged so the request can be repeated. There is no per-device revoke and no limit on the number of devices, so anyone who can sign in to the Trade3 account can add one.
 
 ### `PATCH /admin/users/:userId/disable`
 
@@ -673,11 +635,11 @@ The database does not store `domain` or `admin_wallet`; those come from env beca
 
 ## Account Deletion and Re-registration
 
-Deleting a user's local app data (or an admin disabling them via `PATCH /admin/users/:userId/disable`) sets their `users` row to `status = 'disabled'`. It does not delete the row, and it does not free their `user_email` for a new registration — `POST /otp/request` and `POST /otp/verify` both reject an email that already has a `users` row, active or disabled, with `user_email_exists`.
+There is no self-service account deletion: logging out in the app only ends that device's session. An admin disabling a user via `PATCH /admin/users/:userId/disable` sets their `users` row to `status = 'disabled'`. It does not delete the row, and it does not free their `user_email` for a new registration — `POST /otp/request` and `POST /otp/verify` both reject an email that already has a `users` row, active or disabled, with `user_email_exists`.
 
 This is intentional, not an oversight. The only thing standing between "anyone who can receive an OTP at this email" and "a working on-chain identity for this domain" is possession of the inbox. That is an acceptable bar for _creating_ an identity, because it is bounded: it can only mint one capability per email, once. It is not an acceptable bar for _restoring one that was disabled_, because disabling is meant to be a deliberate act — the account holder choosing to delete their own device, or a domain admin responding to something (offboarding, a lost or compromised device, a policy violation). Letting the same low-friction, self-service OTP flow silently reverse that decision — no admin involved, no record of why the original disable happened — would mean disabling a user never actually revokes anything durably: anyone who still receives that address's mail could immediately reopen the identity on a new device. That collapses `disable` from an admin-controlled trust boundary into a formality.
 
-Concretely, this closes off a scenario worth naming: an attacker who gains transient access to a target's email inbox cannot use the disable/re-register pattern to permanently seize that person's identity slot for their own wallet outside the domain admin's view, even briefly. They can request and verify an OTP once (creating a new identity, if the email is not already registered) or self-deactivate an account they already control the device for (see `PATCH /otp/:userId/deactivate`), but they cannot make a previously-registered, since-disabled email start working with a wallet of their choosing.
+Concretely, this closes off a scenario worth naming: an attacker who gains transient access to a target's email inbox cannot use the disable/re-register pattern to permanently seize that person's identity slot for their own wallet outside the domain admin's view, even briefly. They can request and verify an OTP once (creating a new identity, if the email is not already registered), but they cannot make a previously-registered, since-disabled email start working with a wallet of their choosing.
 
 The tradeoff is operational: there is currently no self-service or admin path to free up a disabled email for re-registration. A person who deletes their own account is locked out of that email permanently unless an operator intervenes directly in Postgres.
 

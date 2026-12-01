@@ -6,6 +6,7 @@ import '../../features/capture/screens/capture_screen.dart';
 import '../../features/capture/screens/capture_method_screen.dart';
 import '../../features/capture/screens/file_attestation_screen.dart';
 import '../../features/history/screens/capture_detail_screen.dart';
+import '../../features/history/screens/other_devices_screen.dart';
 import '../../features/profile/screens/recovery_key_screen.dart';
 import '../../features/shell/screens/main_shell.dart';
 import '../../features/system/screens/boot_screen.dart';
@@ -26,6 +27,7 @@ abstract final class AppRoutes {
   static const String capturePhoto = '/capture/photo';
   static const String captureFile = '/capture/file';
   static const String historyDetail = '/history-detail';
+  static const String otherDevices = '/other-devices';
   static const String pair = '/pair';
   static const String recoveryKey = '/recovery-key';
 }
@@ -176,6 +178,11 @@ GoRouter createAppRouter(GraniteLakeController controller) {
         path: AppRoutes.captureFile,
         pageBuilder: (context, state) =>
             const MaterialPage(child: FileAttestationScreen()),
+      ),
+      GoRoute(
+        path: AppRoutes.otherDevices,
+        pageBuilder: (context, state) =>
+            const MaterialPage(child: OtherDevicesScreen()),
       ),
       GoRoute(
         path: AppRoutes.historyDetail,

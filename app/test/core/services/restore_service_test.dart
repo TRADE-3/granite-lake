@@ -89,7 +89,7 @@ RestorePlan _plan(
   return buildRestorePlan(
     contracts: _contracts(documents),
     events: events,
-    walletAddress: _wallet,
+    walletAddresses: {_wallet},
     publicKeyHex: 'pk',
     existingHashes: existing,
     now: DateTime.utc(2026, 11, 27),
@@ -156,6 +156,25 @@ void main() {
     expect(plan.notAttestedByThisWallet, 2);
   });
 
+  test('restores from several wallets, keeping each record on its own', () {
+    final plan = buildRestorePlan(
+      contracts: _contracts([_document('1', _hashA), _document('2', _hashB)]),
+      events: [
+        _event(_hashA, wallet: '0xAAA'),
+        _event(_hashB, wallet: '0xbbb'),
+      ],
+      walletAddresses: {'0xaaa', '0xbbb'},
+      publicKeyHex: '',
+      existingHashes: const {},
+      now: DateTime.utc(2026),
+    );
+
+    expect(plan.records.map((record) => record.walletAddress).toSet(), {
+      '0xAAA',
+      '0xbbb',
+    });
+  });
+
   test('restores a repeated hash once, from its first attestation', () {
     final plan = _plan(
       [_document('572', _hashA), _document('576', _hashA.toUpperCase())],
@@ -186,7 +205,7 @@ void main() {
       buildRestorePlan(
         contracts: const [],
         events: const [],
-        walletAddress: _wallet,
+        walletAddresses: {_wallet},
         publicKeyHex: 'pk',
         existingHashes: const {},
         now: DateTime.utc(2026),

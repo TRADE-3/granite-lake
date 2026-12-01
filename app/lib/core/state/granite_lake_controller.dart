@@ -172,6 +172,23 @@ class GraniteLakeController extends ChangeNotifier {
   UploadedFileRecord? get lastUploadedFile => _lastUploadedFile;
   List<AttestationRecord> get attestationHistory =>
       List.unmodifiable(_attestationHistory);
+
+  /// What this phone's History shows.
+  List<AttestationRecord> get ownAttestationHistory => List.unmodifiable(
+    _attestationHistory.where((record) => !_isFromOtherDevice(record)),
+  );
+
+  /// Records restored from the account's other wallets.
+  List<AttestationRecord> get otherDeviceHistory =>
+      List.unmodifiable(_attestationHistory.where(_isFromOtherDevice));
+
+  bool _isFromOtherDevice(AttestationRecord record) {
+    final own = _identity?.walletAddress.toLowerCase();
+    return own != null &&
+        record.isRestored &&
+        record.walletAddress.toLowerCase() != own;
+  }
+
   List<PhotoCaptureRecord> get photoCaptureHistory =>
       List.unmodifiable(_photoCaptureHistory);
   List<UploadedFileRecord> get uploadedFileHistory =>
@@ -1086,57 +1103,6 @@ class GraniteLakeController extends ChangeNotifier {
 
   Future<void> resetForBiometricInvalidation() async {
     await _resetAppState(GraniteLakeSecureStateService.biometricChangedMessage);
-  }
-
-  /// Deactivates the account on the backend, then wipes local state. If the
-  /// backend step fails the local account is left untouched and a failure is
-  /// returned, so the device and the server/chain never disagree about
-  /// whether the user is active. The user can retry later.
-  Future<ActionResult> deleteAccount() async {
-    final claim = _photoAttestationClaim;
-    if (claim != null) {
-      // The backend requires a wallet signature, so unlock the signing key
-      // for just this call and tear down whatever session this started.
-      final hadActiveSession = hasActiveSession;
-      try {
-        if (!hadActiveSession) {
-          final sessionResult = await startSession(
-            promptTitle: 'Confirm account deletion',
-            promptSubtitle: 'Verify biometrics to delete your account.',
-          );
-          if (!sessionResult.isSuccess) {
-            return sessionResult;
-          }
-        }
-        final signingKey = _sessionSigningKey;
-        if (signingKey == null) {
-          return const ActionResult.failure(
-            'Your secure signing key is locked. Start a new session.',
-          );
-        }
-        await _photoAttestationService
-            .deactivateUser(
-              domain: claim.domain,
-              userId: claim.userId,
-              signingKey: signingKey,
-            )
-            .timeout(const Duration(seconds: 15));
-      } on PhotoAttestationException catch (error) {
-        return ActionResult.failure(error.userMessage);
-      } catch (error) {
-        debugPrint('[Delete] deactivateUser failed: $error');
-        return const ActionResult.failure(
-          'Could not reach the server to deactivate your account. Check your connection and try again. Your account was not deleted.',
-        );
-      } finally {
-        if (!hadActiveSession) {
-          await endSession();
-        }
-      }
-    }
-
-    await _resetAppState(GraniteLakeSecureStateService.accountDeletedMessage);
-    return const ActionResult.success();
   }
 
   Future<void> _resetAppState(String notice) async {
@@ -2442,7 +2408,7 @@ class GraniteLakeController extends ChangeNotifier {
       final plan = buildRestorePlan(
         contracts: contracts,
         events: events,
-        walletAddress: identity.walletAddress,
+        walletAddresses: {identity.walletAddress},
         publicKeyHex: identity.publicKeyHex,
         existingHashes: {
           for (final record in _attestationHistory) record.contentSha256,
@@ -2461,6 +2427,81 @@ class GraniteLakeController extends ChangeNotifier {
       return ActionResult.failure(error.userMessage);
     } catch (error) {
       debugPrint('[Restore] failed: $error');
+      return const ActionResult.failure(
+        "Couldn't restore your files. Check your connection and try again.",
+      );
+    } finally {
+      _isRestoringFiles = false;
+      notifyListeners();
+    }
+  }
+
+  /// Same method as [restoreFiles], for the wallets of the account's other
+  /// devices. Can be run again whenever they have added more.
+  Future<ActionResult> restoreOtherDeviceFiles() async {
+    if (_isRestoringFiles) {
+      return const ActionResult.failure('Already restoring.');
+    }
+    final identity = _identity;
+    final config = _photoAttestationConfig;
+    final claim = _photoAttestationClaim;
+    if (identity == null ||
+        config == null ||
+        claim == null ||
+        !_hasCompletedRegistration) {
+      return const ActionResult.failure('Link your account first.');
+    }
+    if (isAttestationBlocked || !_isTrade3Paired) {
+      return const ActionResult.failure(relinkMessage);
+    }
+
+    _isRestoringFiles = true;
+    try {
+      final own = identity.walletAddress.toLowerCase();
+      final others = {
+        for (final wallet in await _glSession.listWallets(domain: claim.domain))
+          if (wallet.toLowerCase() != own) wallet,
+      };
+      if (others.isEmpty) {
+        return const ActionResult.successWithMessage(
+          'No other devices on this account.',
+        );
+      }
+      final contracts = await _trade3ApiService.syncHierarchy();
+      final events = <AttestationEvent>[
+        for (final wallet in others)
+          ...await _photoAttestationService.listAttestationEvents(
+            config: config,
+            walletAddress: wallet,
+          ),
+      ];
+      final plan = buildRestorePlan(
+        contracts: contracts,
+        events: events,
+        walletAddresses: others,
+        publicKeyHex: '',
+        existingHashes: {
+          for (final record in _attestationHistory) record.contentSha256,
+        },
+        now: DateTime.now().toUtc(),
+      );
+      await _saveRestored(plan);
+      final restored = plan.records.length;
+      return ActionResult.successWithMessage(
+        restored == 0
+            ? 'Nothing new to restore.'
+            : 'Restored $restored ${restored == 1 ? 'record' : 'records'}. '
+                  'The files themselves cannot be downloaded yet.',
+      );
+    } on Trade3UnauthenticatedException {
+      await _handleTrade3Unauthenticated();
+      return const ActionResult.failure(relinkMessage);
+    } on Trade3ApiException catch (error) {
+      return ActionResult.failure(error.userMessage);
+    } on GlSessionException catch (error) {
+      return ActionResult.failure(error.userMessage);
+    } catch (error) {
+      debugPrint('[Restore] other devices failed: $error');
       return const ActionResult.failure(
         "Couldn't restore your files. Check your connection and try again.",
       );
@@ -2640,9 +2681,7 @@ class GraniteLakeController extends ChangeNotifier {
         ? null
         : _uploadedFileHistory.first;
     _syncAttestationHistory();
-    _lastAttestation = _attestationHistory.isEmpty
-        ? null
-        : _attestationHistory.first;
+    _lastAttestation = ownAttestationHistory.firstOrNull;
     _attestationVerifications = {
       for (final attestation in _attestationHistory)
         attestation.captureId: _localVerification(attestation),
@@ -3443,9 +3482,7 @@ class GraniteLakeController extends ChangeNotifier {
       ]..sort((a, b) => b.capturedAt.compareTo(a.capturedAt));
     }
     _syncAttestationHistory();
-    _lastAttestation = _attestationHistory.isEmpty
-        ? null
-        : _attestationHistory.first;
+    _lastAttestation = ownAttestationHistory.firstOrNull;
     return updated;
   }
 

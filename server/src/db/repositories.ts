@@ -3,6 +3,7 @@ import { verifyPersonalMessageSignature } from "@mysten/sui/verify";
 import { env } from "../config/env.js";
 import { GoogleChatService } from "../services/GoogleChatService.js";
 import { SuiService, type AddUserResult } from "../services/SuiService.js";
+import { listUserWallets, withAdvisoryLocks } from "./authRepositories.js";
 import { pool } from "./pool.js";
 
 const googleChatService = new GoogleChatService(env);
@@ -296,25 +297,28 @@ export async function findUserBy(field: UserLookupField, value: string): Promise
   }
 }
 
+// Any of an account's wallets finds it; the wallet, UserCap and digest
+// returned are those of the wallet asked for.
 async function findUserByWallet(userWallet: string): Promise<UserRecord | null> {
   const result = await pool.query<UserRecord>(
     `
       select
-        user_id as "userId",
-        user_email as "userEmail",
-        user_wallet as "userWallet",
-        status,
-        user_cap_id as "userCapId",
-        add_user_tx_digest as "addUserTxDigest",
-        disable_user_tx_digest as "disableUserTxDigest",
-        enable_user_tx_digest as "enableUserTxDigest",
-        created_at as "createdAt",
-        updated_at as "updatedAt",
-        last_verified_at as "lastVerifiedAt",
-        disabled_at as "disabledAt",
-        registry_domain as "registryDomain"
-      from users
-      where user_wallet = $1
+        u.user_id as "userId",
+        u.user_email as "userEmail",
+        w.user_wallet as "userWallet",
+        u.status,
+        w.user_cap_id as "userCapId",
+        w.add_user_tx_digest as "addUserTxDigest",
+        u.disable_user_tx_digest as "disableUserTxDigest",
+        u.enable_user_tx_digest as "enableUserTxDigest",
+        u.created_at as "createdAt",
+        u.updated_at as "updatedAt",
+        u.last_verified_at as "lastVerifiedAt",
+        u.disabled_at as "disabledAt",
+        u.registry_domain as "registryDomain"
+      from user_wallets w
+      join users u on u.user_id = w.user_id
+      where w.user_wallet = $1
     `,
     [normalizeWallet(userWallet)]
   );
@@ -323,87 +327,61 @@ async function findUserByWallet(userWallet: string): Promise<UserRecord | null> 
 }
 
 export async function disableUser(userId: string): Promise<UserRecord | null> {
-  const existing = await findUser(userId);
-
-  if (!existing) {
-    return null;
-  }
-
-  const disableUserTxDigest = await suiService.disableUser({
-    domain: existing.domain,
-    userWallet: existing.userWallet,
-  });
-
-  const result = await pool.query<UserRecord>(
-    `
-      update users
-      set
-        status = 'disabled',
-        disable_user_tx_digest = $2,
-        disabled_at = coalesce(disabled_at, now()),
-        updated_at = now()
-      where user_id = $1
-      returning
-        user_id as "userId",
-        user_email as "userEmail",
-        user_wallet as "userWallet",
-        status,
-        user_cap_id as "userCapId",
-        add_user_tx_digest as "addUserTxDigest",
-        disable_user_tx_digest as "disableUserTxDigest",
-        enable_user_tx_digest as "enableUserTxDigest",
-        created_at as "createdAt",
-        updated_at as "updatedAt",
-        last_verified_at as "lastVerifiedAt",
-        disabled_at as "disabledAt",
-        registry_domain as "registryDomain"
-    `,
-    [userId, disableUserTxDigest]
-  );
-
-  return result.rows[0] ? withConfiguredUserFields(result.rows[0]) : null;
+  return setUserStatus(userId, "disabled");
 }
 
 export async function enableUser(userId: string): Promise<UserRecord | null> {
+  return setUserStatus(userId, "active");
+}
+
+/**
+ * Applies the change to every wallet of the account. The account's status only
+ * changes once all of them succeed on chain, so a failed call can be retried.
+ */
+async function setUserStatus(userId: string, status: UserRecord["status"]): Promise<UserRecord | null> {
   const existing = await findUser(userId);
 
   if (!existing) {
     return null;
   }
 
-  const enableUserTxDigest = await suiService.enableUser({
-    domain: existing.domain,
-    userWallet: existing.userWallet,
+  const account = await pool.query<{ trade3UserId: string | null }>(
+    `select trade3_user_id as "trade3UserId" from users where user_id = $1`,
+    [userId]
+  );
+  const trade3UserId = account.rows[0]?.trade3UserId;
+
+  // The same lock sign-in holds, so no wallet is added while this runs.
+  await withAdvisoryLocks(trade3UserId ? [`t3:${trade3UserId}`] : [], async (db) => {
+    const wallets = await listUserWallets(userId, db);
+    const failures: unknown[] = [];
+    let txDigest: string | null = null;
+
+    // One at a time: they all spend the admin wallet's gas.
+    for (const userWallet of wallets.length ? wallets : [existing.userWallet]) {
+      try {
+        const params = { domain: existing.domain, userWallet };
+        txDigest = status === "disabled" ? await suiService.disableUser(params) : await suiService.enableUser(params);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+
+    if (failures.length) {
+      throw failures[0];
+    }
+
+    await db.query(
+      status === "disabled"
+        ? `update users set status = 'disabled', disable_user_tx_digest = $2,
+             disabled_at = coalesce(disabled_at, now()), updated_at = now() where user_id = $1`
+        : `update users set status = 'active', enable_user_tx_digest = $2,
+             disabled_at = null, updated_at = now() where user_id = $1`,
+      [userId, txDigest]
+    );
   });
 
-  const result = await pool.query<UserRecord>(
-    `
-      update users
-      set
-        status = 'active',
-        enable_user_tx_digest = $2,
-        disabled_at = null,
-        updated_at = now()
-      where user_id = $1
-      returning
-        user_id as "userId",
-        user_email as "userEmail",
-        user_wallet as "userWallet",
-        status,
-        user_cap_id as "userCapId",
-        add_user_tx_digest as "addUserTxDigest",
-        disable_user_tx_digest as "disableUserTxDigest",
-        enable_user_tx_digest as "enableUserTxDigest",
-        created_at as "createdAt",
-        updated_at as "updatedAt",
-        last_verified_at as "lastVerifiedAt",
-        disabled_at as "disabledAt",
-        registry_domain as "registryDomain"
-    `,
-    [userId, enableUserTxDigest]
-  );
-
-  return result.rows[0] ? withConfiguredUserFields(result.rows[0]) : null;
+  return findUser(userId);
 }
 
 export async function completeOtpSession(input: {
@@ -701,6 +679,15 @@ async function upsertActiveUserFromSession(session: OtpSessionRecord, addUserRes
       session.domain,
     ]
   );
+
+  await pool.query(
+    `
+      insert into user_wallets (user_wallet, user_id, user_cap_id, add_user_tx_digest)
+      values ($1, $2, $3, $4)
+      on conflict (user_wallet) do nothing
+    `,
+    [normalizeWallet(session.userWallet), session.userId, addUserResult.userCapId, addUserResult.txDigest]
+  );
 }
 
 function assertSuiAddress(value: string, key: string): void {
@@ -729,96 +716,6 @@ async function assertWalletSignature(params: {
   } catch {
     throw new Error("userWallet does not match the OTP session.");
   }
-}
-
-const DEACTIVATION_CHALLENGE_TTL_MS = 5 * 60 * 1000;
-
-function deactivationMessage(userId: string, nonce: string): Buffer {
-  return Buffer.from(`deactivate:${userId}:${nonce}`, "utf8");
-}
-
-/**
- * Issues a single-use challenge the registered wallet must sign to deactivate
- * its own account. Returns null if the user does not exist.
- */
-export async function createDeactivationChallenge(
-  userId: string
-): Promise<{ nonce: string; expiresAt: string } | null> {
-  const nonce = randomBytes(32).toString("base64");
-  const expiresAt = new Date(Date.now() + DEACTIVATION_CHALLENGE_TTL_MS).toISOString();
-  const result = await pool.query(
-    `update users set deactivate_nonce = $2, deactivate_nonce_expires_at = $3 where user_id = $1`,
-    [userId, nonce, expiresAt]
-  );
-
-  return result.rowCount ? { nonce, expiresAt } : null;
-}
-
-/**
- * Disables a user after verifying the registered wallet signed the pending
- * deactivation challenge. Returns null if the user does not exist; throws
- * "Deactivation signature is invalid." for a missing/expired challenge or bad
- * signature. The challenge is consumed atomically so it cannot be replayed.
- */
-export async function disableUserWithSignature(input: {
-  userId: string;
-  userWalletSignature: string;
-}): Promise<UserRecord | null> {
-  const row = await pool.query<{
-    userWallet: string;
-    status: string;
-    nonce: string | null;
-    expiresAt: string | null;
-  }>(
-    `
-      select
-        user_wallet as "userWallet",
-        status,
-        deactivate_nonce as nonce,
-        deactivate_nonce_expires_at as "expiresAt"
-      from users
-      where user_id = $1
-    `,
-    [input.userId]
-  );
-  const user = row.rows[0];
-
-  if (!user) {
-    return null;
-  }
-
-  if (!user.nonce || !user.expiresAt || Date.now() > Date.parse(user.expiresAt)) {
-    throw new Error("Deactivation signature is invalid.");
-  }
-
-  try {
-    await verifyPersonalMessageSignature(deactivationMessage(input.userId, user.nonce), input.userWalletSignature, {
-      address: user.userWallet,
-    });
-  } catch {
-    throw new Error("Deactivation signature is invalid.");
-  }
-
-  const consumed = await pool.query(
-    `
-      update users
-      set deactivate_nonce = null, deactivate_nonce_expires_at = null
-      where user_id = $1 and deactivate_nonce = $2
-    `,
-    [input.userId, user.nonce]
-  );
-
-  if (!consumed.rowCount) {
-    throw new Error("Deactivation signature is invalid.");
-  }
-
-  // Already disabled (e.g. a retry after a failed client-side step): report
-  // success without a second on-chain disable_user.
-  if (user.status === "disabled") {
-    return findUser(input.userId);
-  }
-
-  return disableUser(input.userId);
 }
 
 function sha256(value: string): string {

@@ -12,6 +12,9 @@ export type AuthUserRow = {
   registryDomain: string | null;
   // bigint: pg returns it as a string; compare numerically.
   trade3UserId: string | null;
+  // Set when this account already holds the wallet being signed in.
+  walletCapId?: string | null;
+  walletTxDigest?: string | null;
 };
 
 const AUTH_USER_COLUMNS = `
@@ -57,14 +60,40 @@ export async function findExchangeCandidates(
 ): Promise<AuthUserRow[]> {
   const result = await db.query<AuthUserRow>(
     `
-      select ${AUTH_USER_COLUMNS}
+      select ${AUTH_USER_COLUMNS}, w.user_cap_id as "walletCapId", w.add_user_tx_digest as "walletTxDigest"
       from users
-      where trade3_user_id = $1 or user_wallet = $2 or user_email = $3
+      left join (
+        select user_id as wallet_user_id, user_cap_id, add_user_tx_digest from user_wallets where user_wallet = $2
+      ) w on w.wallet_user_id = users.user_id
+      where trade3_user_id = $1 or user_email = $3 or w.wallet_user_id is not null
     `,
     [input.trade3UserId, input.userWallet, input.userEmail]
   );
 
   return result.rows;
+}
+
+export async function insertUserWallet(
+  db: Queryable,
+  input: { userId: string; userWallet: string; userCapId: string; addUserTxDigest: string }
+): Promise<void> {
+  await db.query(
+    `
+      insert into user_wallets (user_wallet, user_id, user_cap_id, add_user_tx_digest)
+      values ($1, $2, $3, $4)
+    `,
+    [input.userWallet, input.userId, input.userCapId, input.addUserTxDigest]
+  );
+}
+
+/** Every wallet of an account, oldest first. */
+export async function listUserWallets(userId: string, db: Queryable = pool): Promise<string[]> {
+  const result = await db.query<{ userWallet: string }>(
+    `select user_wallet as "userWallet" from user_wallets where user_id = $1 order by created_at, user_wallet`,
+    [userId]
+  );
+
+  return result.rows.map((row) => row.userWallet);
 }
 
 export async function linkTrade3User(
@@ -100,11 +129,16 @@ export async function insertTrade3User(
 ): Promise<void> {
   await db.query(
     `
-      insert into users (
-        user_id, user_email, user_wallet, status, user_cap_id, add_user_tx_digest,
-        last_verified_at, registry_domain, trade3_user_id, trade3_company_id
+      with account as (
+        insert into users (
+          user_id, user_email, user_wallet, status, user_cap_id, add_user_tx_digest,
+          last_verified_at, registry_domain, trade3_user_id, trade3_company_id
+        )
+        values ($1, $2, $3, 'active', $4, $5, now(), $6, $7, $8)
+        returning user_id
       )
-      values ($1, $2, $3, 'active', $4, $5, now(), $6, $7, $8)
+      insert into user_wallets (user_wallet, user_id, user_cap_id, add_user_tx_digest)
+      select $3, user_id, $4, $5 from account
     `,
     [
       input.userId,
@@ -149,12 +183,14 @@ export async function consumeChallenge(nonceHash: string, userWallet: string): P
 export async function insertRefreshToken(input: {
   tokenHash: string;
   userId: string;
+  userWallet: string;
   familyId: string;
   expiresAt: Date;
 }): Promise<void> {
   await pool.query(
-    `insert into auth_refresh_tokens (token_hash, user_id, family_id, expires_at) values ($1, $2, $3, $4)`,
-    [input.tokenHash, input.userId, input.familyId, input.expiresAt.toISOString()]
+    `insert into auth_refresh_tokens (token_hash, user_id, family_id, expires_at, user_wallet)
+     values ($1, $2, $3, $4, $5)`,
+    [input.tokenHash, input.userId, input.familyId, input.expiresAt.toISOString(), input.userWallet]
   );
 }
 
@@ -210,7 +246,7 @@ export async function findSessionState(
     `
       select
         u.status,
-        u.user_wallet as "userWallet",
+        coalesce(max(t.user_wallet), u.user_wallet) as "userWallet",
         bool_or(t.revoked_at is not null) as revoked
       from users u
       join auth_refresh_tokens t on t.user_id = u.user_id

@@ -462,7 +462,7 @@ Only image binaries are stored in app documents storage:
 
 - `<app-documents>/captures/<captureId>/capture.jpg`
 
-If the app is reset after biometric invalidation or account deletion, Granite Lake removes the capture artifacts directory.
+If the app is reset after biometric invalidation, Granite Lake removes the capture artifacts directory.
 
 ## Security Model
 

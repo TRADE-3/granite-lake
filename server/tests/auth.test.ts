@@ -19,10 +19,19 @@ process.env.OTP_ENABLED = "false";
 process.env.VAULT_ENABLED = "false";
 
 type User = Record<string, string | null>;
-type Token = { userId: string; familyId: string; expiresAt: Date; usedAt: Date | null; revoked: boolean };
+type Token = {
+  userWallet: string;
+  userId: string;
+  familyId: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+  revoked: boolean;
+};
 
 const db = vi.hoisted(() => ({
   users: [] as Array<Record<string, string | null>>,
+  // Wallets added after an account's first one.
+  wallets: [] as Array<{ userId: string; userWallet: string; userCapId: string; addUserTxDigest: string }>,
   challenges: new Map<string, { wallet: string; used: boolean }>(),
   tokens: new Map<string, unknown>(),
   lock: Promise.resolve() as Promise<unknown>,
@@ -44,9 +53,16 @@ vi.mock("../src/db/authRepositories.js", () => ({
     return run;
   },
   findExchangeCandidates: async (_c: unknown, i: { trade3UserId: number; userWallet: string; userEmail: string }) =>
-    db.users.filter(
-      (u) => u.trade3UserId === String(i.trade3UserId) || u.userWallet === i.userWallet || u.userEmail === i.userEmail
-    ),
+    db.users
+      .map((u): User => {
+        const held = walletsOf(u.userId!).find((w) => w.userWallet === i.userWallet);
+        return { ...u, walletCapId: held?.userCapId ?? null, walletTxDigest: held?.addUserTxDigest ?? null };
+      })
+      .filter((u) => u.trade3UserId === String(i.trade3UserId) || u.walletCapId || u.userEmail === i.userEmail),
+  insertUserWallet: async (_c: unknown, i: (typeof db.wallets)[number]) => {
+    db.wallets.push(i);
+  },
+  listUserWallets: async (userId: string) => walletsOf(userId).map((w) => w.userWallet),
   linkTrade3User: async (_c: unknown, i: { userId: string; trade3UserId: number; registryDomain: string }) => {
     const user = db.users.find((u) => u.userId === i.userId)!;
     user.trade3UserId = String(i.trade3UserId);
@@ -64,7 +80,13 @@ vi.mock("../src/db/authRepositories.js", () => ({
     challenge.used = true;
     return true;
   },
-  insertRefreshToken: async (i: { tokenHash: string; userId: string; familyId: string; expiresAt: Date }) => {
+  insertRefreshToken: async (i: {
+    tokenHash: string;
+    userId: string;
+    userWallet: string;
+    familyId: string;
+    expiresAt: Date;
+  }) => {
     tokens.set(i.tokenHash, { ...i, usedAt: null, revoked: false });
   },
   useRefreshToken: async (hash: string) => {
@@ -82,9 +104,20 @@ vi.mock("../src/db/authRepositories.js", () => ({
     const user = db.users.find((u) => u.userId === userId);
     const family = [...tokens.values()].filter((t) => t.familyId === familyId && t.userId === userId);
     if (!user || !family.length) return null;
-    return { status: user.status, userWallet: user.userWallet, revoked: family.some((t) => t.revoked) };
+    return { status: user.status, userWallet: family[0].userWallet, revoked: family.some((t) => t.revoked) };
   },
 }));
+
+function walletsOf(userId: string) {
+  const user = db.users.find((u) => u.userId === userId);
+  const first = user && {
+    userId,
+    userWallet: user.userWallet!,
+    userCapId: user.userCapId!,
+    addUserTxDigest: user.addUserTxDigest!,
+  };
+  return [...(first ? [first] : []), ...db.wallets.filter((w) => w.userId === userId)];
+}
 
 function revoke(familyId: string) {
   for (const token of tokens.values()) if (token.familyId === familyId) token.revoked = true;
@@ -119,6 +152,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 
 beforeEach(async () => {
   db.users.length = 0;
+  db.wallets.length = 0;
   db.challenges.clear();
   tokens.clear();
   resetAllRateLimiters();
@@ -211,12 +245,62 @@ describe("/auth/exchange", () => {
     expect(chain.addUser).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects a different wallet for a known user", async () => {
-    await signIn();
-    const response = await signIn(otherWallet);
+  it("gives a second device its own UserCap on the same account", async () => {
+    const first = (await signIn()).json();
+    chain.addUser.mockResolvedValue({ txDigest: "digest-2", userCapId: "0xcap2" });
+    const second = (await signIn(otherWallet)).json();
 
-    expect(response.statusCode).toBe(409);
-    expect(response.json().error).toBe("wallet_mismatch");
+    expect(second).toMatchObject({
+      userId: first.userId,
+      userWallet: otherWallet.toSuiAddress(),
+      userCapId: "0xcap2",
+      txDigest: "digest-2",
+    });
+    expect(db.users).toHaveLength(1);
+
+    // Signing in again on either device adds nothing.
+    expect((await signIn(otherWallet)).json().userCapId).toBe("0xcap2");
+    expect((await signIn()).json().userCapId).toBe("0xcap");
+    expect(chain.addUser).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps each session on the wallet that signed in", async () => {
+    await signIn();
+    const second = (await signIn(otherWallet)).json();
+    const refreshed = (await post("/auth/refresh", second.refreshToken)).json();
+
+    const forOwn = await sponsor(refreshed.accessToken, otherWallet.toSuiAddress());
+    expect(forOwn.statusCode).not.toBe(401);
+    expect(forOwn.statusCode).not.toBe(403);
+    expect((await sponsor(refreshed.accessToken, wallet.toSuiAddress())).statusCode).toBe(403);
+  });
+
+  it("does not let a disabled account add a device", async () => {
+    await signIn();
+    db.users[0].status = "disabled";
+
+    expect((await signIn(otherWallet)).json().error).toBe("user_disabled");
+    expect(chain.addUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not add a wallet that belongs to another account", async () => {
+    db.users.push(otpUser({ userEmail: "someone@else.com", userWallet: otherWallet.toSuiAddress() }));
+    db.users.push(otpUser({ userId: "mine", trade3UserId: "1" }));
+
+    expect((await signIn(otherWallet)).json().error).toBe("account_conflict");
+    expect(chain.addUser).not.toHaveBeenCalled();
+  });
+
+  it("lists the account's wallets to a signed-in device only", async () => {
+    await signIn();
+    const second = (await signIn(otherWallet)).json();
+    const list = (headers: Record<string, string>) =>
+      app.inject({ method: "GET", url: "/auth/wallets", headers: { ...APP, ...headers } });
+
+    expect((await list({})).statusCode).toBe(401);
+    expect((await list({ authorization: `Bearer ${second.accessToken}` })).json()).toEqual({
+      wallets: [wallet.toSuiAddress(), otherWallet.toSuiAddress()],
+    });
   });
 
   it("rejects a disabled user", async () => {
@@ -413,6 +497,17 @@ describe("sessions", () => {
     expect((await sponsor(session.accessToken, wallet.toSuiAddress())).json().error).toBe("invalid_token");
   });
 
+  it("logs out one device without touching the account's others", async () => {
+    const first = (await signIn()).json();
+    const second = (await signIn(otherWallet)).json();
+
+    expect((await post("/auth/logout", first.refreshToken)).statusCode).toBe(204);
+
+    expect((await post("/auth/refresh", first.refreshToken)).statusCode).toBe(401);
+    expect((await post("/auth/refresh", second.refreshToken)).statusCode).toBe(200);
+    expect(db.users[0].status).toBe("active");
+  });
+
   it("stops a disabled user at once", async () => {
     const session = (await signIn()).json();
     db.users[0].status = "disabled";
@@ -440,8 +535,8 @@ describe("existing routes", () => {
     expect((await sponsor(session.accessToken, otherWallet.toSuiAddress())).statusCode).toBe(403);
 
     const otherUser = await app.inject({
-      method: "POST",
-      url: "/otp/someone-else/deactivate/challenge",
+      method: "GET",
+      url: "/otp/someone-else",
       headers: { ...APP, authorization: `Bearer ${session.accessToken}` },
     });
     expect(otherUser.statusCode).toBe(403);

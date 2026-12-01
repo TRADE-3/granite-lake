@@ -51,7 +51,7 @@ const queryMock = vi.fn(async (sql: string) => {
     currentSession = { ...currentSession, status: "completed" };
     return { rows: [currentSession], rowCount: 1 };
   }
-  if (normalized.startsWith("insert into users")) {
+  if (normalized.startsWith("insert into users") || normalized.startsWith("insert into user_wallets")) {
     return { rows: [], rowCount: 1 };
   }
 
