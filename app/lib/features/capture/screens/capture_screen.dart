@@ -82,8 +82,6 @@ class CaptureScreen extends StatefulWidget {
 }
 
 class _CaptureScreenState extends State<CaptureScreen> {
-  static const _tags = ['STRUCTURAL', 'EROSION', 'HAZARD', 'COMPLIANCE'];
-
   CameraController? _cameraController;
   List<CameraDescription> _cameras = const [];
   int _selectedCameraIndex = 0;
@@ -141,7 +139,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
   final TextEditingController _internetReasonController =
       TextEditingController();
   final TextEditingController _gpsReasonController = TextEditingController();
-  String _selectedTag = 'STRUCTURAL';
   int _submissionStep = 0;
   bool _showTrade3Step = false;
   AttestationSubmissionStage? _activeSubmissionStage;
@@ -756,7 +753,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
       _noteController.clear();
       _internetReasonController.clear();
       _gpsReasonController.clear();
-      _selectedTag = 'STRUCTURAL';
     });
   }
 
@@ -868,7 +864,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
     final result = await appController.persistCaptureWithMetadata(
       stagedImagePath,
       projectId: selectedProject.projectId,
-      tags: [_selectedTag],
       note: _noteController.text.trim().isEmpty
           ? null
           : _noteController.text.trim(),
@@ -1565,41 +1560,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
                             onPressed: _showMissingProjectsDialog,
                           ),
                         const SizedBox(height: 18),
-                        _SectionLabel(text: 'CATEGORIZATION TAGS'),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: _tags
-                              .map(
-                                (tag) => FilterChip(
-                                  label: Text(tag),
-                                  selected: _selectedTag == tag,
-                                  showCheckmark: false,
-                                  onSelected: (selected) {
-                                    if (!selected || _selectedTag == tag) {
-                                      return;
-                                    }
-                                    setState(() => _selectedTag = tag);
-                                  },
-                                  selectedColor: AppColors.primary,
-                                  backgroundColor: AppColors.surface,
-                                  side: BorderSide(
-                                    color: _selectedTag == tag
-                                        ? AppColors.primary
-                                        : AppColors.borderActive,
-                                  ),
-                                  labelStyle: AppTextStyles.labelMedium
-                                      .copyWith(
-                                        color: _selectedTag == tag
-                                            ? AppColors.textPrimary
-                                            : AppColors.textSecondary,
-                                      ),
-                                ),
-                              )
-                              .toList(),
-                        ),
-                        const SizedBox(height: 18),
                         _SectionLabel(text: 'DOCUMENTATION NOTE'),
                         const SizedBox(height: 8),
                         TextField(
@@ -2168,7 +2128,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
                           _noteController.clear();
                           _internetReasonController.clear();
                           _gpsReasonController.clear();
-                          _selectedTag = 'STRUCTURAL';
                         });
                       },
                       style: OutlinedButton.styleFrom(

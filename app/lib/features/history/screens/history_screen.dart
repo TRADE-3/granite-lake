@@ -262,7 +262,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     color: AppColors.textPrimary,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Search project, note, tags, or hash',
+                    hintText: 'Search project, note, or hash',
                     hintStyle: AppTextStyles.bodyMedium.copyWith(
                       color: AppColors.textMuted,
                     ),

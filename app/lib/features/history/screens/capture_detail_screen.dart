@@ -690,12 +690,12 @@ class _CaptureDetailScreenState extends State<CaptureDetailScreen> {
                                       ? record.note!.trim()
                                       : 'No investigator notes were provided.',
                                 ),
-                                _DetailCell(
-                                  label: 'TAGS',
-                                  value: record.tags.isNotEmpty
-                                      ? record.tags.join(' • ')
-                                      : 'No tags recorded',
-                                ),
+                                // Only older records carry tags.
+                                if (record.tags.isNotEmpty)
+                                  _DetailCell(
+                                    label: 'TAGS',
+                                    value: record.tags.join(' • '),
+                                  ),
                                 _DetailCell(
                                   label: 'SECURE_ID',
                                   value: record.walletAddress,

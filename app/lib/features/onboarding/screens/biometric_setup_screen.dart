@@ -7,7 +7,6 @@ import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../widgets/hud_overlay.dart';
-import '../widgets/scan_line_overlay.dart';
 
 class BiometricSetupScreen extends StatefulWidget {
   const BiometricSetupScreen({super.key});
@@ -25,11 +24,44 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
     final controller = GraniteLakeScope.of(context);
     final binding = controller.biometricBinding;
 
+    Future<void> continueSetup() async {
+      if (binding != null) {
+        context.go(
+          controller.mustSaveRecoveryKey
+              ? AppRoutes.recoveryKey
+              : AppRoutes.pair,
+        );
+        return;
+      }
+
+      setState(() {
+        _isBinding = true;
+        _errorMessage = null;
+      });
+
+      final result = await controller.bindBiometrics();
+      if (!context.mounted) {
+        return;
+      }
+
+      if (!result.isSuccess) {
+        setState(() {
+          _isBinding = false;
+          _errorMessage = result.message;
+        });
+        return;
+      }
+
+      setState(() => _isBinding = false);
+      context.go(
+        controller.mustSaveRecoveryKey ? AppRoutes.recoveryKey : AppRoutes.pair,
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          const Positioned.fill(child: ScanLineOverlay()),
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -37,7 +69,8 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
+                      // Less the vertical padding, so the button stays on screen.
+                      minHeight: constraints.maxHeight - 40,
                     ),
                     child: IntrinsicHeight(
                       child: ClipRect(
@@ -73,7 +106,19 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
                               ],
                             ),
 
-                            const SizedBox(height: 8),
+                            const Spacer(),
+
+                            Center(
+                              child: SizedBox(
+                                width: 234,
+                                height: 162,
+                                child: FittedBox(
+                                  child: const _ProtectedIdArt(),
+                                ),
+                              ),
+                            ),
+
+                            const SizedBox(height: 22),
 
                             Text(
                               'Protect Your Secure ID',
@@ -88,7 +133,7 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
 
                             Text(
                               binding == null
-                                  ? 'Use your fingerprint or face unlock to protect your secure ID on this device.'
+                                  ? 'Lock your secure ID so only you can use it.'
                                   : 'Biometric protection is on. The app will ask for it whenever it needs to unlock your secure ID.',
                               style: AppTextStyles.bodyMedium.copyWith(
                                 color: AppColors.textSecondary,
@@ -98,114 +143,80 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
 
                             const SizedBox(height: 18),
 
-                            _BiometricPanel(
-                              isBinding: _isBinding,
-                              isBound: binding != null,
-                            ),
-
-                            const SizedBox(height: 18),
-
-                            ElevatedButton(
-                              onPressed: _isBinding
-                                  ? null
-                                  : () async {
-                                      if (binding != null) {
-                                        context.go(
-                                          controller.mustSaveRecoveryKey
-                                              ? AppRoutes.recoveryKey
-                                              : AppRoutes.pair,
-                                        );
-                                        return;
-                                      }
-
-                                      setState(() {
-                                        _isBinding = true;
-                                        _errorMessage = null;
-                                      });
-
-                                      final result = await controller
-                                          .bindBiometrics();
-                                      if (!context.mounted) {
-                                        return;
-                                      }
-
-                                      if (!result.isSuccess) {
-                                        setState(() {
-                                          _isBinding = false;
-                                          _errorMessage = result.message;
-                                        });
-                                        return;
-                                      }
-
-                                      setState(() => _isBinding = false);
-                                      context.go(
-                                        controller.mustSaveRecoveryKey
-                                            ? AppRoutes.recoveryKey
-                                            : AppRoutes.pair,
-                                      );
-                                    },
-                              style: ElevatedButton.styleFrom(
-                                iconColor: AppColors.textPrimary,
-                                foregroundColor: AppColors.textPrimary,
-                              ),
-                              child: Text(
-                                _isBinding
-                                    ? 'SETTING UP PROTECTION'
-                                    : binding == null
-                                    ? 'TURN ON BIOMETRICS'
-                                    : 'CONTINUE',
-                                style: AppTextStyles.buttonText,
-                              ),
-                            ),
-
-                            if (_errorMessage != null) ...[
-                              const SizedBox(height: 12),
-                              Text(
-                                _errorMessage!,
-                                style: AppTextStyles.bodySmall.copyWith(
-                                  color: AppColors.statusError,
-                                ),
-                              ),
-                            ],
-
-                            const SizedBox(height: 12),
-
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
-                              ),
+                              padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
                               decoration: BoxDecoration(
-                                color: AppColors.surface.withAlpha(70),
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(16),
                                 border: Border.all(color: AppColors.border),
                               ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              child: const Column(
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Icon(
-                                      Icons.info_outline_rounded,
-                                      size: 16,
-                                      color: AppColors.textMuted,
-                                    ),
+                                  _Benefit(
+                                    icon: Icons.person_outline_rounded,
+                                    title: 'Only you can open it',
+                                    detail:
+                                        'Your fingerprint or face unlocks the ID',
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      'Your fingerprint or face data stays on your device. This app only uses it to help protect your secure ID.',
-                                      style: AppTextStyles.bodySmall.copyWith(
-                                        color: AppColors.textSecondary,
-                                        height: 1.5,
-                                      ),
-                                    ),
+                                  _Benefit(
+                                    icon: Icons.smartphone_rounded,
+                                    title: 'Stays on this phone',
+                                    detail: 'Your biometric data is never sent',
+                                  ),
+                                  _Benefit(
+                                    icon: Icons.timer_outlined,
+                                    title: 'Takes a few seconds',
+                                    detail:
+                                        'Your phone will ask you to confirm',
                                   ),
                                 ],
                               ),
                             ),
 
                             const Spacer(),
+
+                            if (_errorMessage != null) ...[
+                              Text(
+                                _errorMessage!,
+                                style: AppTextStyles.bodySmall.copyWith(
+                                  color: AppColors.statusError,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton.icon(
+                                onPressed: _isBinding ? null : continueSetup,
+                                style: ElevatedButton.styleFrom(
+                                  iconColor: AppTextStyles.buttonText.color,
+                                  foregroundColor: AppColors.textPrimary,
+                                ),
+                                icon: _isBinding
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : Icon(
+                                        binding == null
+                                            ? Icons.fingerprint_rounded
+                                            : Icons.arrow_forward_rounded,
+                                      ),
+                                label: Text(
+                                  _isBinding
+                                      ? 'SETTING UP PROTECTION'
+                                      : binding == null
+                                      ? 'TURN ON BIOMETRICS'
+                                      : 'CONTINUE',
+                                  style: AppTextStyles.buttonText,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -221,71 +232,44 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
   }
 }
 
-class _BiometricPanel extends StatelessWidget {
-  const _BiometricPanel({required this.isBinding, required this.isBound});
+class _Benefit extends StatelessWidget {
+  const _Benefit({
+    required this.icon,
+    required this.title,
+    required this.detail,
+  });
 
-  final bool isBinding;
-  final bool isBound;
+  final IconData icon;
+  final String title;
+  final String detail;
 
   @override
   Widget build(BuildContext context) {
-    final statusLabel = isBound
-        ? 'PROTECTION ACTIVE'
-        : isBinding
-        ? 'SETTING UP'
-        : 'READY TO SET UP';
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface.withAlpha(90),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: _FingerprintScannerBox(
-              isBinding: isBinding,
-              isBound: isBound,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Center(
-            child: Text(
-              statusLabel,
-              style: AppTextStyles.labelSmall.copyWith(
-                color: isBound ? AppColors.secondary : AppColors.textSecondary,
-                letterSpacing: 0.9,
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: List.generate(
-                4,
-                (index) => Container(
-                  width: 4,
-                  height: 4,
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    color: switch ((isBound, isBinding, index)) {
-                      (true, _, 0) ||
-                      (true, _, 1) ||
-                      (true, _, 2) ||
-                      (true, _, 3) => AppColors.secondary,
-                      (false, true, 0) || (false, true, 1) => AppColors.primary,
-                      (false, true, _) => AppColors.textMuted,
-                      (false, false, 0) => AppColors.textPrimary,
-                      _ => AppColors.textMuted,
-                    },
-                    shape: BoxShape.circle,
+          Icon(icon, size: 22, color: AppColors.secondary),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTextStyles.labelLarge.copyWith(
+                    color: AppColors.textPrimary,
                   ),
                 ),
-              ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -294,148 +278,69 @@ class _BiometricPanel extends StatelessWidget {
   }
 }
 
-class _FingerprintScannerBox extends StatefulWidget {
-  const _FingerprintScannerBox({this.isBinding, this.isBound});
-
-  final bool? isBinding;
-  final bool? isBound;
-
-  bool get resolvedIsBinding => isBinding ?? false;
-
-  bool get resolvedIsBound => isBound ?? false;
-
-  @override
-  State<_FingerprintScannerBox> createState() => _FingerprintScannerBoxState();
-}
-
-class _FingerprintScannerBoxState extends State<_FingerprintScannerBox>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void didUpdateWidget(covariant _FingerprintScannerBox oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.resolvedIsBinding == widget.resolvedIsBinding) {
-      return;
-    }
-
-    _controller.duration = Duration(
-      milliseconds: widget.resolvedIsBinding ? 900 : 2400,
-    );
-    _controller
-      ..reset()
-      ..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+/// An ID card that a shield slides onto, once. Deliberately has no
+/// fingerprint, lock or loop, so it doesn't read as something to press.
+class _ProtectedIdArt extends StatelessWidget {
+  const _ProtectedIdArt();
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 220,
-      height: 220,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, child) {
-          final pulse = 1 + (_controller.value * 0.05);
-          final scanTop = 28 + (_controller.value * 150);
-          final glowColor = widget.resolvedIsBound
-              ? AppColors.secondary
-              : AppColors.primary;
+    return ExcludeSemantics(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        // Shown finished when the phone has animations turned off.
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 1100),
+        builder: (context, value, _) {
+          final card = const Interval(
+            0,
+            0.45,
+            curve: Curves.easeOut,
+          ).transform(value);
+          final shield = const Interval(
+            0.4,
+            1,
+            curve: Curves.easeOutCubic,
+          ).transform(value);
 
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceElevated,
-                    border: Border.all(color: AppColors.borderActive),
-                  ),
-                  child: CustomPaint(painter: _ScannerGridPainter()),
+          return SizedBox(
+            width: 156,
+            height: 108,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 8,
+                  child: Opacity(opacity: card, child: const _IdCard()),
                 ),
-              ),
-              Center(
-                child: Transform.scale(
-                  scale: pulse,
-                  child: Container(
-                    width: 156,
-                    height: 156,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: glowColor.withAlpha(32)),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Opacity(
+                    opacity: shield,
+                    child: Transform.translate(
+                      offset: Offset(18 * (1 - shield), 18 * (1 - shield)),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Icon(
+                            Icons.shield_rounded,
+                            size: 60,
+                            color: AppColors.primary,
+                          ),
+                          const Icon(
+                            Icons.check_rounded,
+                            size: 32,
+                            color: Colors.white,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Center(
-                child: Container(
-                  width: 126,
-                  height: 126,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.surface.withAlpha(132),
-                    border: Border.all(color: AppColors.border.withAlpha(120)),
-                    boxShadow: [
-                      BoxShadow(
-                        color: glowColor.withAlpha(
-                          widget.resolvedIsBound ? 36 : 28,
-                        ),
-                        blurRadius: 22,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                top: scanTop,
-                left: 52,
-                right: 52,
-                child: Container(
-                  height: 2,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        glowColor.withAlpha(0),
-                        glowColor.withAlpha(220),
-                        glowColor.withAlpha(0),
-                      ],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: glowColor.withAlpha(70),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Center(
-                child: Icon(
-                  widget.resolvedIsBound
-                      ? Icons.verified_user_rounded
-                      : Icons.fingerprint_rounded,
-                  color: widget.resolvedIsBound
-                      ? AppColors.secondary
-                      : const Color(0xFFAEB8FF),
-                  size: widget.resolvedIsBound ? 58 : 68,
-                ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -443,19 +348,47 @@ class _FingerprintScannerBoxState extends State<_FingerprintScannerBox>
   }
 }
 
-class _ScannerGridPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = AppColors.textMuted.withAlpha(20);
-    const spacing = 22.0;
+class _IdCard extends StatelessWidget {
+  const _IdCard();
 
-    for (double dx = 12; dx < size.width; dx += spacing) {
-      for (double dy = 12; dy < size.height; dy += spacing) {
-        canvas.drawCircle(Offset(dx, dy), 1, paint);
-      }
-    }
+  @override
+  Widget build(BuildContext context) {
+    Widget line(double width) => Container(
+      width: width,
+      height: 6,
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.textMuted.withAlpha(110),
+        borderRadius: BorderRadius.circular(3),
+      ),
+    );
+
+    return Container(
+      width: 128,
+      height: 82,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.borderActive),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.account_circle_rounded,
+            size: 34,
+            color: AppColors.textSecondary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [line(56), line(38), line(48)],
+            ),
+          ),
+        ],
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
