@@ -83,6 +83,9 @@ class GraniteLakeController extends ChangeNotifier {
   bool _isTrade3Pairing = false;
   String? _pendingTrade3PairingCode;
   StreamSubscription<String>? _trade3DeepLinkSubscription;
+  StreamSubscription<Trade3LinkTarget>? _trade3TargetLinkSubscription;
+  Trade3LinkTarget? _pendingLinkTarget;
+  bool _linkTargetSynced = false;
 
   // ── Trade3 hierarchy (EP-03) ───────────────────────────────────────────────
   // Fetched on launch/manual sync. The last successful tree is cached in
@@ -1226,6 +1229,7 @@ class GraniteLakeController extends ChangeNotifier {
     _trade3HierarchySyncedAt = null;
     _trade3SyncError = null;
     _pendingTrade3PairingCode = null;
+    _pendingLinkTarget = null;
     _selectedTrade3Target = null;
 
     await _dataControllers.photoCapture.clear();
@@ -1772,6 +1776,80 @@ class GraniteLakeController extends ChangeNotifier {
             debugPrint('[Trade3] deep link stream error: $error');
           },
         );
+    unawaited(
+      _trade3DeepLinkService.initialTarget().then((target) {
+        if (target != null) {
+          setPendingLinkTarget(target);
+        }
+      }),
+    );
+    _trade3TargetLinkSubscription = _trade3DeepLinkService
+        .targetStream()
+        .listen(
+          setPendingLinkTarget,
+          onError: (Object error) {
+            debugPrint('[Trade3] deep link stream error: $error');
+          },
+        );
+  }
+
+  /// A payment schedule link waiting to be applied.
+  bool get hasPendingLinkTarget => _pendingLinkTarget != null;
+
+  void setPendingLinkTarget(Trade3LinkTarget target) {
+    _pendingLinkTarget = target;
+    _linkTargetSynced = false;
+    notifyListeners();
+  }
+
+  /// Selects the payment schedule from the pending link. Returns null when
+  /// there is nothing to report yet; the link then stays pending while the
+  /// hierarchy syncs.
+  Future<ActionResult?> applyPendingLinkTarget() async {
+    final link = _pendingLinkTarget;
+    if (link == null) {
+      return null;
+    }
+
+    ActionResult fail(String message) {
+      _pendingLinkTarget = null;
+      notifyListeners();
+      return ActionResult.failure(message);
+    }
+
+    if (isAttestationBlocked) {
+      return fail(attestationBlockedReason);
+    }
+    if (!_isTrade3Paired) {
+      return fail('Link your Trade3 account, then open the link again.');
+    }
+    if (!canSelectTrade3Target) {
+      return fail(depositRightsMessage);
+    }
+
+    final target = Trade3DeepLinkService.resolveTarget(
+      _trade3Hierarchy ?? const [],
+      link,
+    );
+    if (target != null) {
+      // Cleared first so it can't be applied twice.
+      _pendingLinkTarget = null;
+      await selectTrade3Target(target);
+      return ActionResult.successWithMessage('Selected ${target.displayLabel}');
+    }
+    if (_isSyncingTrade3Hierarchy) {
+      return null;
+    }
+    if (!_linkTargetSynced) {
+      // The schedule may be newer than the cached hierarchy.
+      _linkTargetSynced = true;
+      unawaited(syncTrade3Hierarchy());
+      return null;
+    }
+    return fail(
+      _trade3SyncError ??
+          "That payment schedule isn't available to your account.",
+    );
   }
 
   void setPendingTrade3PairingCode(String code) {
@@ -2682,6 +2760,7 @@ class GraniteLakeController extends ChangeNotifier {
     _trade3HierarchySyncedAt = null;
     _trade3SyncError = null;
     _pendingTrade3PairingCode = null;
+    _pendingLinkTarget = null;
     _selectedTrade3Target = null;
     _trade3CanDeposit = null;
     _reconcileSelectedProject();
@@ -2699,6 +2778,7 @@ class GraniteLakeController extends ChangeNotifier {
     _sessionTicker?.cancel();
     _queueUnlockTicker?.cancel();
     unawaited(_trade3DeepLinkSubscription?.cancel());
+    unawaited(_trade3TargetLinkSubscription?.cancel());
     unawaited(_dataControllers.dispose());
     super.dispose();
   }

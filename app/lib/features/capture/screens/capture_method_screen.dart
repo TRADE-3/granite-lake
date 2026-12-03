@@ -13,6 +13,22 @@ class CaptureMethodScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = GraniteLakeScope.of(context);
+    // Nothing is captured yet here, so make way for a new payment schedule
+    // link; the shell applies it and opens the camera.
+    if (controller.hasPendingLinkTarget &&
+        (ModalRoute.of(context)?.isCurrent ?? false)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) {
+          return;
+        }
+        // After a submission there is no shell underneath to pop to.
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AppRoutes.dashboard);
+        }
+      });
+    }
     final selectedProject = controller.selectedProject;
     final projectLabel = selectedProject == null
         ? 'UNASSIGNED'

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app.dart';
 import '../../../core/state/granite_lake_controller.dart';
+import '../../../core/state/granite_lake_models.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../trade3/widgets/trade3_hierarchy_section.dart';
@@ -113,6 +114,11 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              // Outside the list so it stays in view while browsing.
+              if (isPaired && controller.selectedTrade3Target != null) ...[
+                _ActiveTargetCard(target: controller.selectedTrade3Target!),
+                const SizedBox(height: 14),
+              ],
               if (canSearch) ...[
                 TextField(
                   controller: _searchController,
@@ -505,4 +511,66 @@ String _formatProjectDate(DateTime dateTime) {
   final month = local.month.toString().padLeft(2, '0');
   final day = local.day.toString().padLeft(2, '0');
   return '$year-$month-$day';
+}
+
+/// The payment schedule new captures go to, readable without opening the tree.
+class _ActiveTargetCard extends StatelessWidget {
+  const _ActiveTargetCard({required this.target});
+
+  final Trade3TargetSelection target;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.statusActive.withAlpha(20),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.statusActive),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.radio_button_checked_rounded,
+            size: 20,
+            color: AppColors.statusActive,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'ACTIVE PROJECT',
+                  style: AppTextStyles.labelSmall.copyWith(
+                    color: AppColors.statusActive,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  target.paymentScheduleTitle,
+                  style: AppTextStyles.labelLarge.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${target.masterContractTitle} › ${target.transactionTitle}',
+                  style: AppTextStyles.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -56,6 +56,14 @@ Opening the pairing link routes through **`granite.trade3.io`**, which automatic
 
 > **⚠️ WARNING:** If the mobile app build or signing certificate changes (updating the app hash / SHA-256 fingerprint), **notify the backend team immediately** so the deep-link config files on `granite.trade3.io` can be updated with the new hash.
 
+### Payment Schedule Link
+
+```text
+https://granite.trade3.io/tx/<transaction_id>/ps/<payment_schedule_id>
+```
+
+Opens Granite with that payment schedule selected, asks for biometrics if there is no active session, then opens the camera. Both ids are the ones EP-03 returns. The app applies the link once the dashboard or the capture method chooser is on screen, and syncs once if the schedule isn't cached.
+
 ---
 
 ## 4. End-to-End Integration Flow

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app.dart';
+import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../history/screens/history_screen.dart';
@@ -20,6 +24,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   late int _selectedIndex;
+  bool _isOpeningLink = false;
 
   @override
   void initState() {
@@ -36,6 +41,52 @@ class _MainShellState extends State<MainShell> {
         _selectedIndex = widget.initialTab;
       });
     }
+  }
+
+  /// Applies a payment schedule link and opens capture, asking for biometrics
+  /// first if needed. Runs only while this screen is on top, so a link tapped
+  /// during a capture can't redirect that file.
+  Future<void> _openLinkTarget() async {
+    if (_isOpeningLink ||
+        !mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return;
+    }
+    _isOpeningLink = true;
+    try {
+      final controller = GraniteLakeScope.of(context);
+      final selected = await controller.applyPendingLinkTarget();
+      if (selected == null || !mounted) {
+        return;
+      }
+      if (!selected.isSuccess) {
+        _showMessage(selected.message);
+        return;
+      }
+      // The Capture tab is what stays behind if the unlock is cancelled.
+      setState(() => _selectedIndex = 1);
+      final unlock = await controller.startSession();
+      if (!mounted) {
+        return;
+      }
+      if (!unlock.isSuccess) {
+        _showMessage(unlock.message);
+        return;
+      }
+      _showMessage(selected.message);
+      unawaited(context.push(AppRoutes.capturePhoto));
+    } finally {
+      _isOpeningLink = false;
+    }
+  }
+
+  void _showMessage(String? message) {
+    if (message == null) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   static const _tabs = [
@@ -55,6 +106,14 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final controller = GraniteLakeScope.of(context);
+
+    // Reading isCurrent also rebuilds this screen when it is back on top.
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? false;
+    if (isCurrent && controller.hasPendingLinkTarget) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_openLinkTarget()),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
