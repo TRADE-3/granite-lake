@@ -18,6 +18,7 @@ import '../../../core/utils/verified_email.dart';
 import '../../../core/utils/utils.dart';
 import '../../trade3/widgets/trade3_target_picker.dart';
 import '../../trade3/widgets/deposit_rights_notice.dart';
+import '../widgets/queued_submission_notice.dart';
 
 enum _FileFlow { selecting, review, submitting, success }
 
@@ -85,6 +86,7 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
   Future<void> _submissionProgressQueue = Future<void>.value();
   _SelectedFileSnapshot? _selectedFile;
   AttestationRecord? _submittedRecord;
+  bool _isQueuedOfflineSubmission = false;
   AttestationSubmissionStage? _activeSubmissionStage;
   String? _errorMessage;
   String _submissionMessage = 'READY_FOR_HASHING';
@@ -300,6 +302,25 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
     }
 
     final controller = GraniteLakeScope.of(context);
+    // The session can run out while the crew is still reviewing. Unlock here
+    // so the selected file and note are not lost.
+    if (!controller.hasActiveSession) {
+      final unlock = await controller.startSession(
+        promptTitle: 'Confirm it is you',
+        promptSubtitle: 'Your session expired. Verify to submit this file.',
+      );
+      if (!mounted) {
+        return;
+      }
+      if (!unlock.isSuccess) {
+        setState(() {
+          _errorMessage =
+              'Your file is not submitted yet. Tap ATTEST_FILE and unlock with your '
+              'biometrics. If you go back, you will have to select it again.';
+        });
+        return;
+      }
+    }
     final projectId = controller.selectedProjectId;
     if (projectId == null || projectId.trim().isEmpty) {
       setState(() {
@@ -348,6 +369,7 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
     setState(() {
       _resetSubmissionProgress();
       _flow = _FileFlow.submitting;
+      _isQueuedOfflineSubmission = !isOnline || isForcedOffline;
       _errorMessage = null;
       _showTrade3Step = controller.selectedTrade3Target != null;
       _submissionMessage = 'HASHING_LOCAL_FILE';
@@ -637,13 +659,20 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
                                 .savingLocalRecord]!,
                       ),
                       _SubmissionStep(
-                        title: 'Submitting For Verification',
+                        title: _isQueuedOfflineSubmission
+                            ? 'Queuing For Submission'
+                            : 'Submitting For Verification',
                         value: _submissionStageValue(
                           AttestationSubmissionStage.submittingToChain,
-                          activeLabel:
-                              'Submitting the verification record with file details',
-                          completeLabel: 'Verification record submitted',
-                          failedLabel: 'Verification submission failed',
+                          activeLabel: _isQueuedOfflineSubmission
+                              ? 'Recording file for automatic submission once online'
+                              : 'Submitting the verification record with file details',
+                          completeLabel: _isQueuedOfflineSubmission
+                              ? 'File queued on this phone'
+                              : 'Verification record submitted',
+                          failedLabel: _isQueuedOfflineSubmission
+                              ? 'Queuing the file failed'
+                              : 'Verification submission failed',
                         ),
                         state:
                             _stageStates[AttestationSubmissionStage
@@ -883,49 +912,63 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
       children: [
         _Header(
           onBack: () => context.pop(),
-          title: 'ATTESTATION_SUCCESSFUL',
-          status: 'HASH_COMMITTED',
+          title: record.isAttestationPending && record.suiTxDigest.isEmpty
+              ? 'SAVED_ON_DEVICE'
+              : 'ATTESTATION_SUCCESSFUL',
+          status: record.isAttestationPending && record.suiTxDigest.isEmpty
+              ? 'WAITING_TO_SUBMIT'
+              : 'HASH_COMMITTED',
         ),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             child: Column(
               children: [
-                Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.statusActive, width: 2),
-                    color: AppColors.statusActive.withAlpha(20),
+                if (record.isAttestationPending && record.suiTxDigest.isEmpty)
+                  QueuedSubmissionNotice(
+                    itemLabel: 'file',
+                    hasTrade3Target: record.hasTrade3Target,
+                  )
+                else ...[
+                  Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: AppColors.statusActive,
+                        width: 2,
+                      ),
+                      color: AppColors.statusActive.withAlpha(20),
+                    ),
+                    child: Icon(
+                      Icons.check_circle_rounded,
+                      color: AppColors.statusActive,
+                      size: 56,
+                    ),
                   ),
-                  child: Icon(
-                    Icons.check_circle_rounded,
-                    color: AppColors.statusActive,
-                    size: 56,
+                  const SizedBox(height: 18),
+                  Text(
+                    'File Verified',
+                    style: AppTextStyles.headlineLarge.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.statusActive,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'File Verified',
-                  style: AppTextStyles.headlineLarge.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.statusActive,
+                  const SizedBox(height: 8),
+                  Text(
+                    record.trade3UploadStatus?.toUpperCase() == 'UPLOADED'
+                        ? 'Verified, stored and sent to Trade3'
+                        : record.hasTrade3Target
+                        ? 'Verified and stored. Not yet on Trade3.'
+                        : 'File details verified and stored',
+                    style: AppTextStyles.labelMedium.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  record.trade3UploadStatus?.toUpperCase() == 'UPLOADED'
-                      ? 'Verified, stored and sent to Trade3'
-                      : record.hasTrade3Target
-                      ? 'Verified and stored. Not yet on Trade3.'
-                      : 'File details verified and stored',
-                  style: AppTextStyles.labelMedium.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+                ],
                 const SizedBox(height: 24),
                 _MetadataCard(
                   title: 'FILE_REFERENCE',
@@ -1068,7 +1111,9 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
       AttestationSubmissionStage.signing || null => 'Preparing File Evidence',
       AttestationSubmissionStage.savingLocalRecord => 'Saving Local Record',
       AttestationSubmissionStage.submittingToChain =>
-        'Submitting For Verification',
+        _isQueuedOfflineSubmission
+            ? 'Queuing For Later Submission'
+            : 'Submitting For Verification',
       AttestationSubmissionStage.uploadingToTrade3 => 'Sending To Trade3',
       AttestationSubmissionStage.refreshingHistory => 'Updating File History',
     };

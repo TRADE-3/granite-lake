@@ -1387,7 +1387,8 @@ class GraniteLakeController extends ChangeNotifier {
     if (session == null || !session.isActive) {
       await endSession();
       return const AttestationActionResult.failure(
-        'Your secure capture session has expired.',
+        'Your photo is not saved yet. Tap SAVE CAPTURE and unlock with your '
+        'biometrics.',
       );
     }
     if (sessionSigningKey == null) {
@@ -1584,7 +1585,8 @@ class GraniteLakeController extends ChangeNotifier {
     if (session == null || !session.isActive) {
       await endSession();
       return const AttestationActionResult.failure(
-        'Your secure capture session has expired.',
+        'Your file is not submitted yet. Tap ATTEST_FILE and unlock with your '
+        'biometrics. If you go back, you will have to select it again.',
       );
     }
     if (sessionSigningKey == null) {

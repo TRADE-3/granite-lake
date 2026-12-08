@@ -22,6 +22,7 @@ import '../../trade3/widgets/trade3_target_picker.dart';
 import '../../../core/utils/verified_email.dart';
 import '../../../core/utils/location_settings.dart';
 import '../../trade3/widgets/deposit_rights_notice.dart';
+import '../widgets/queued_submission_notice.dart';
 
 enum _CaptureFlow { live, review, submitting, success }
 
@@ -772,6 +773,26 @@ class _CaptureScreenState extends State<CaptureScreen> {
     FocusScope.of(context).unfocus();
 
     final appController = GraniteLakeScope.of(context);
+    // The session can run out while the crew is still reviewing. Unlock here
+    // so the photo, note and reasons are not lost.
+    if (!appController.hasActiveSession) {
+      final unlock = await appController.startSession(
+        promptTitle: 'Confirm it is you',
+        promptSubtitle: 'Your session expired. Verify to save this capture.',
+      );
+      if (!mounted) {
+        return;
+      }
+      if (!unlock.isSuccess) {
+        setState(() {
+          _errorMessage =
+              'Your photo is not saved yet. Tap SAVE CAPTURE and unlock with your '
+              'biometrics.';
+          _errorMessageIsCaptureBlocked = false;
+        });
+        return;
+      }
+    }
     if (!appController.hasProjects) {
       await _showMissingProjectsDialog();
       return;
@@ -1909,11 +1930,15 @@ class _CaptureScreenState extends State<CaptureScreen> {
   }
 
   Widget _buildSuccessScreen(BuildContext context, IdentityRecord? identity) {
-    final record = _latestRecord;
+    final latestRecord = _latestRecord;
     final metadata = _latestMetadata;
-    if (record == null || metadata == null) {
+    if (latestRecord == null || metadata == null) {
       return const SizedBox.shrink();
     }
+    final record = GraniteLakeScope.of(context).attestationHistory.firstWhere(
+      (item) => item.captureId == latestRecord.captureId,
+      orElse: () => latestRecord,
+    );
     final hasSubmissionFailure = _hasAttestationFailure(record);
     return Container(
       key: const ValueKey('success-capture'),
@@ -1926,70 +1951,78 @@ class _CaptureScreenState extends State<CaptureScreen> {
               padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
               child: Column(
                 children: [
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
+                  if (record.isAttestationPending && record.suiTxDigest.isEmpty)
+                    QueuedSubmissionNotice(
+                      itemLabel: 'photo',
+                      hasTrade3Target: record.hasTrade3Target,
+                    )
+                  else ...[
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: hasSubmissionFailure
+                              ? AppColors.statusError
+                              : AppColors.statusActive,
+                          width: 2,
+                        ),
+                        color:
+                            (hasSubmissionFailure
+                                    ? AppColors.statusError
+                                    : AppColors.statusActive)
+                                .withAlpha(20),
+                      ),
+                      child: Icon(
+                        hasSubmissionFailure
+                            ? Icons.warning_rounded
+                            : Icons.check_circle_rounded,
                         color: hasSubmissionFailure
                             ? AppColors.statusError
                             : AppColors.statusActive,
-                        width: 2,
+                        size: 56,
                       ),
-                      color:
-                          (hasSubmissionFailure
-                                  ? AppColors.statusError
-                                  : AppColors.statusActive)
-                              .withAlpha(20),
                     ),
-                    child: Icon(
-                      hasSubmissionFailure
-                          ? Icons.warning_rounded
-                          : Icons.check_circle_rounded,
-                      color: hasSubmissionFailure
-                          ? AppColors.statusError
-                          : AppColors.statusActive,
-                      size: 56,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    hasSubmissionFailure
-                        ? 'Capture Saved Locally'
-                        : 'Capture Verified',
-                    style: AppTextStyles.headlineLarge.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: hasSubmissionFailure
-                          ? AppColors.statusError
-                          : AppColors.statusActive,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    hasSubmissionFailure
-                        ? 'Verification needs attention'
-                        : record.trade3UploadStatus?.toUpperCase() == 'UPLOADED'
-                        ? 'Verified, stored and sent to Trade3'
-                        : record.hasTrade3Target
-                        ? 'Verified and stored. Not yet on Trade3.'
-                        : 'Capture details verified and stored',
-                    style: AppTextStyles.labelMedium.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  if (hasSubmissionFailure) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 18),
                     Text(
-                      _submissionStatusMessage(record),
-                      textAlign: TextAlign.center,
-                      style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textSecondary,
-                        height: 1.5,
+                      hasSubmissionFailure
+                          ? 'Capture Saved Locally'
+                          : 'Capture Verified',
+                      style: AppTextStyles.headlineLarge.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: hasSubmissionFailure
+                            ? AppColors.statusError
+                            : AppColors.statusActive,
                       ),
+                      textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      hasSubmissionFailure
+                          ? 'Verification needs attention'
+                          : record.trade3UploadStatus?.toUpperCase() ==
+                                'UPLOADED'
+                          ? 'Verified, stored and sent to Trade3'
+                          : record.hasTrade3Target
+                          ? 'Verified and stored. Not yet on Trade3.'
+                          : 'Capture details verified and stored',
+                      style: AppTextStyles.labelMedium.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    if (hasSubmissionFailure) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        _submissionStatusMessage(record),
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.bodySmall.copyWith(
+                          color: AppColors.textSecondary,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 24),
                   _MetadataCard(
