@@ -2134,7 +2134,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                     child: ElevatedButton.icon(
                       onPressed: () => context.go(AppRoutes.capture),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: AppColors.actionFill,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 18),
                       ),
@@ -2690,8 +2690,6 @@ class _ShutterButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isEnabled = onTap != null;
-    final isDark = GraniteLakeScope.of(context).isDarkMode;
-    final ringColor = isDark ? Colors.white : AppColors.primary;
     return Opacity(
       opacity: isEnabled ? 1 : 0.45,
       child: GestureDetector(
@@ -2721,7 +2719,7 @@ class _ShutterButton extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: isEnabled ? ringColor : AppColors.textSecondary,
+                    color: isEnabled ? Colors.white : AppColors.textSecondary,
                     width: 4,
                   ),
                 ),
@@ -2734,7 +2732,7 @@ class _ShutterButton extends StatelessWidget {
                       color: isBusy
                           ? AppColors.statusActive
                           : isEnabled
-                          ? ringColor
+                          ? AppColors.actionFill
                           : AppColors.textSecondary,
                       shape: BoxShape.circle,
                     ),

@@ -7,6 +7,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/brand_logo.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -88,12 +89,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-              Text(
-                AppConstants.appTitle,
-                style: AppTextStyles.displayMedium.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              const BrandLogo(height: 40),
               const SizedBox(height: 24),
               _MetricCard(
                 title: 'IDENTITY',

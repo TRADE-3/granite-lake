@@ -16,6 +16,8 @@ import {
   verifyFileHash,
   verifyPhotoHash,
 } from "./lib/suiPhotoVerification";
+import logoOnDark from "./assets/trade3_logo_on_dark.svg";
+import logoOnLight from "./assets/trade3_logo_on_light.svg";
 
 type VerificationState = "idle" | "working" | "verified" | "unconfirmed" | "error";
 type ThemeMode = "light" | "dark";
@@ -383,10 +385,7 @@ export default function App() {
     <>
       <header className="site-header">
         <div className="site-header-inner">
-          <div className="logo-wordmark">
-            <div className="logo-mark">T3</div>
-            Trade3
-          </div>
+          <img className="logo" src={theme === "dark" ? logoOnDark : logoOnLight} alt="Trade3" />
           <button
             type="button"
             className="theme-toggle"

@@ -6,15 +6,15 @@
   --panel: #ffffff;
   --panel-soft: #fae9da;
   /* Navy Scale (Text) */
-  --text: #060430;
+  --text: #040220;
   --muted: #4a4870;
   /* Brand Accents */
   --accent: #3b128d;
   --accent-strong: #6a35c5;
-  --ok: #059669;
+  --ok: #0eb384;
   --warn: #f75835;
-  --caution: #a16207;
-  --error: #dc2626;
+  --caution: #f79022;
+  --error: #d32f2f;
   --edge: #f5d7bf;
   --shadow: 0 14px 40px rgba(6, 4, 48, 0.06);
 }
@@ -25,15 +25,15 @@
   --panel: #0b0840;
   --panel-soft: #10093a;
   /* Light Text */
-  --text: #eeedf8;
+  --text: #eeeef8;
   --muted: #9997c5;
   /* Brand Accents */
   --accent: #8f61d9;
   --accent-strong: #b898e9;
-  --ok: #10b981;
+  --ok: #17cd9a;
   --warn: #fb6e4c;
-  --caution: #fbbf24;
-  --error: #ef4444;
+  --caution: #f79022;
+  --error: #ff5a7d;
   --edge: #1a1660;
   --shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
 }
@@ -146,30 +146,10 @@ code {
   transform: translateX(18px);
 }
 
-.logo-wordmark {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: "Raleway", sans-serif;
-  font-weight: 800;
-  font-size: 1.1rem;
-  letter-spacing: -0.03em;
-  color: var(--text);
-}
-
-.logo-mark {
-  width: 32px;
+.logo {
+  display: block;
   height: 32px;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  background: var(--accent);
-  color: #fff;
-  font-family: "Raleway", sans-serif;
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: -0.05em;
+  width: auto;
 }
 
 .hero h1 {
@@ -213,7 +193,7 @@ code {
 }
 
 .tab-button.is-active {
-  background: var(--accent);
+  background: var(--warn);
   color: white;
 }
 
@@ -349,7 +329,7 @@ code {
   font-weight: 600;
   letter-spacing: 0.01em;
   color: white;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-strong) 100%);
+  background: var(--warn);
   cursor: pointer;
   transition: all 0.15s ease;
 }

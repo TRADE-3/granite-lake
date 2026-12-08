@@ -192,7 +192,7 @@ class _BiometricSetupScreenState extends State<BiometricSetupScreen> {
                                 onPressed: _isBinding ? null : continueSetup,
                                 style: ElevatedButton.styleFrom(
                                   iconColor: AppTextStyles.buttonText.color,
-                                  foregroundColor: AppColors.textPrimary,
+                                  foregroundColor: AppColors.actionText,
                                 ),
                                 icon: _isBinding
                                     ? const SizedBox(

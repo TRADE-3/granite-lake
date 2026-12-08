@@ -87,6 +87,9 @@ final class AppTheme {
     required Brightness statusBarBrightness,
   }) {
     final isDark = brightness == Brightness.dark;
+    final errorColor = isDark
+        ? AppColorsDark.statusError
+        : AppColorsLight.statusError;
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
@@ -94,29 +97,29 @@ final class AppTheme {
       colorScheme: brightness == Brightness.dark
           ? ColorScheme.dark(
               brightness: brightness,
-              primary: AppColors.primary,
-              onPrimary: textPrimary,
-              secondary: AppColors.secondary,
+              primary: AppColorsDark.primary,
+              onPrimary: actionText,
+              secondary: AppColorsDark.secondary,
               onSecondary: backgroundColor,
-              tertiary: AppColors.tertiary,
+              tertiary: AppColorsDark.tertiary,
               onTertiary: textPrimary,
               surface: surface,
               onSurface: textPrimary,
-              error: AppColors.statusError,
+              error: AppColorsDark.statusError,
               onError: backgroundColor,
               outline: border,
             )
           : ColorScheme.light(
               brightness: brightness,
-              primary: AppColors.primary,
+              primary: AppColorsLight.primary,
               onPrimary: actionText,
-              secondary: AppColors.secondary,
+              secondary: AppColorsLight.secondary,
               onSecondary: backgroundColor,
-              tertiary: AppColors.tertiary,
+              tertiary: AppColorsLight.tertiary,
               onTertiary: textPrimary,
               surface: surface,
               onSurface: textPrimary,
-              error: AppColors.statusError,
+              error: AppColorsLight.statusError,
               onError: actionText,
               outline: border,
             ),
@@ -179,15 +182,18 @@ final class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+          borderSide: BorderSide(
+            color: isDark ? AppColorsDark.primary : AppColorsLight.primary,
+            width: 1.5,
+          ),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.statusError),
+          borderSide: BorderSide(color: errorColor),
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.statusError, width: 1.5),
+          borderSide: BorderSide(color: errorColor, width: 1.5),
         ),
         hintStyle: GoogleFonts.karla(fontSize: 14, color: textMuted),
         labelStyle: GoogleFonts.karla(

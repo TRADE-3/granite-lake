@@ -2,61 +2,67 @@ import 'package:flutter/material.dart';
 
 import '../state/granite_lake_controller.dart';
 
-/// Trade3 design system tokens (DESIGN.html). Comments name the source token.
+/// Trade3 design system tokens (variables.css). Comments name the source token.
 abstract final class AppColorsDark {
-  static const Color actionFill = Color(0xFF6A35C5); // primary
-  static const Color actionText = Color(0xFFFFFFFF); // primary-foreground
-  static const Color background = Color(0xFF0D0D0D); // background
-  static const Color surface = Color(0xFF2C2C2C); // muted
-  static const Color surfaceElevated = Color(0xFF0D0D0D); // background (cards)
-  static const Color surfaceOverlay = Color(0xFF1A0748); // accent
-  static const Color border = Color(0xFF424242); // border
-  static const Color borderActive = Color(0xFF6B21A8); // wallet-border
-  static const Color textPrimary = Color(0xFFFFFFFF); // foreground
-  static const Color textSecondary = Color(0xFF9E9E9E); // muted-foreground
-  static const Color textMuted = Color(0xFF9E9E9E); // muted-foreground
-  static const Color textSuccess = Color(0xFF4ADE80); // constructive-foreground
-  static const Color textWarning = Color(0xFFEAB308); // alert-foreground
-  static const Color statusActive = Color(
-    0xFF4ADE80,
-  ); // constructive-foreground
-  static const Color statusEncrypt = Color(0xFFA855F7); // wallet-foreground
-  static const Color statusError = Color(0xFFF87171); // destructive-foreground
+  static const Color primary = Color(0xFF8F61D9); // violet-300
+  static const Color primaryDim = Color(0xFF3B128D); // violet-500
+  static const Color secondary = Color(0xFFFB6E4C); // orange-400
+  static const Color tertiary = Color(0xFFD43E1D); // orange-600
+  static const Color actionFill = Color(0xFFFB6E4C); // secondary
+  static const Color actionText = Color(0xFFFFFFFF); // on-primary
+  static const Color background = Color(0xFF060430); // ground
+  static const Color surface = Color(0xFF333385); // ground-elevated
+  static const Color surfaceElevated = Color(0xFF0B0840); // layer
+  static const Color surfaceOverlay = Color(0xFF1A1660); // ground-hover
+  static const Color border = Color(0xFF1A1660); // border-dark
+  static const Color borderActive = Color(0xFF8F61D9); // violet-300
+  static const Color textPrimary = Color(0xFFEEEEF8); // body
+  static const Color textSecondary = Color(0xFF9997C5); // tertiary
+  static const Color textMuted = Color(0xFF9997C5); // caption
+  static const Color textSuccess = Color(0xFF17CD9A); // semantic-success
+  static const Color textWarning = Color(0xFFF79022); // semantic-warning
+  static const Color statusActive = Color(0xFF17CD9A); // semantic-success
+  static const Color statusEncrypt = Color(0xFF8F61D9); // semantic-info
+  static const Color statusError = Color(0xFFFF5A7D); // semantic-danger
   static const Color scrim = Color(0x99000000); // overlay
 }
 
 abstract final class AppColorsLight {
-  static const Color actionFill = Color(0xFF6A35C5); // primary
-  static const Color actionText = Color(0xFFFFFFFF); // primary-foreground
-  static const Color background = Color(0xFFFFFFFF); // background
-  static const Color surface = Color(0xFFF0F0F0); // muted
-  static const Color surfaceElevated = Color(0xFFFFFFFF); // background (cards)
-  static const Color surfaceOverlay = Color(0xFFF0EAFA); // accent
-  static const Color border = Color(0xFFD9D9D9); // border
-  static const Color borderActive = Color(0xFFD8B4FE); // wallet-border
-  static const Color textPrimary = Color(0xFF1A0748); // foreground
-  static const Color textSecondary = Color(0xFF757575); // muted-foreground
-  static const Color textMuted = Color(0xFF757575); // muted-foreground
-  static const Color textSuccess = Color(0xFF16A34A); // constructive-foreground
-  static const Color textWarning = Color(0xFFCA8A04); // alert-foreground
-  static const Color statusActive = Color(
-    0xFF16A34A,
-  ); // constructive-foreground
-  static const Color statusEncrypt = Color(0xFF3B128D); // accent-foreground
-  static const Color statusError = Color(0xFFEF4444); // destructive-foreground
+  static const Color primary = Color(0xFF3B128D); // violet-500
+  static const Color primaryDim = Color(0xFF310E7A); // violet-600
+  static const Color secondary = Color(0xFFF75835); // orange-500
+  static const Color tertiary = Color(0xFFD43E1D); // orange-600
+  static const Color actionFill = Color(0xFFF75835); // secondary
+  static const Color actionText = Color(0xFFFFFFFF); // on-primary
+  static const Color background = Color(0xFFFDF5EF); // ground
+  static const Color surface = Color(0xFFFAE9DA); // ground-elevated
+  static const Color surfaceElevated = Color(0xFFFFFFFF); // layer
+  static const Color surfaceOverlay = Color(0xFFF0EAFA); // violet-50
+  static const Color border = Color(0xFFF5D7BF); // cream-300
+  static const Color borderActive = Color(0xFFD8C4F3); // violet-100
+  static const Color textPrimary = Color(0xFF040220); // body
+  static const Color textSecondary = Color(0xFF4A4870); // tertiary
+  static const Color textMuted = Color(0xFF8885AA); // caption
+  static const Color textSuccess = Color(0xFF0EB384); // semantic-success
+  static const Color textWarning = Color(0xFFF79022); // semantic-warning
+  static const Color statusActive = Color(0xFF0EB384); // semantic-success
+  static const Color statusEncrypt = Color(0xFF3B128D); // semantic-info
+  static const Color statusError = Color(0xFFD32F2F); // semantic-danger
   static const Color scrim = Color(0x99000000); // overlay
 }
 
 abstract final class AppColors {
-  // Brand palette
-  static const Color primary = Color(0xFF6A35C5); // primary
-  static const Color primaryDim = Color(0xFF3B128D); // accent-foreground
-  static const Color secondary = Color(0xFFF75835); // secondary-foreground
-  static const Color tertiary = Color(0xFFD43E1D); // pressed orange
-
   static bool get _isDarkMode =>
       GraniteLakeController.current?.isDarkMode ?? false;
 
+  static Color get primary =>
+      _isDarkMode ? AppColorsDark.primary : AppColorsLight.primary;
+  static Color get primaryDim =>
+      _isDarkMode ? AppColorsDark.primaryDim : AppColorsLight.primaryDim;
+  static Color get secondary =>
+      _isDarkMode ? AppColorsDark.secondary : AppColorsLight.secondary;
+  static Color get tertiary =>
+      _isDarkMode ? AppColorsDark.tertiary : AppColorsLight.tertiary;
   static Color get actionFill =>
       _isDarkMode ? AppColorsDark.actionFill : AppColorsLight.actionFill;
   static Color get actionText =>

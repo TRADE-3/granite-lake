@@ -874,7 +874,7 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
                   ? null
                   : _submit,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: AppColors.actionFill,
                 foregroundColor: AppColors.actionText,
                 padding: const EdgeInsets.symmetric(vertical: 18),
               ),
@@ -1028,7 +1028,7 @@ class _FileAttestationScreenState extends State<FileAttestationScreen> {
                   child: ElevatedButton.icon(
                     onPressed: () => context.go(AppRoutes.capture),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
+                      backgroundColor: AppColors.actionFill,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 18),
                     ),
@@ -1437,7 +1437,7 @@ class _EmptyPickerCard extends StatelessWidget {
           ElevatedButton.icon(
             onPressed: onPick == null ? null : () => onPick!(),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
+              backgroundColor: AppColors.actionFill,
               foregroundColor: Colors.white,
             ),
             icon: const Icon(Icons.folder_open_rounded),

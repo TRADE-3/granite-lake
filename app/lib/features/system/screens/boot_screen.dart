@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/state/granite_lake_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/widgets/brand_logo.dart';
 
 class BootScreen extends StatelessWidget {
   const BootScreen({super.key, required this.controller});
@@ -11,6 +13,20 @@ class BootScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // While loading, look exactly like the native splash (same colour, mark and
+    // size) so startup reads as one screen.
+    if (controller.initializationError == null) {
+      return Scaffold(
+        backgroundColor: AppColorsLight.background,
+        body: Center(
+          child: SvgPicture.asset(
+            'assets/logos/trade3/trade3_icon_on_light.svg',
+            width: 144,
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -20,17 +36,10 @@ class BootScreen extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(
-                  width: 42,
-                  height: 42,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.primary,
-                  ),
-                ),
-                const SizedBox(height: 24),
+                const BrandLogo.mark(height: 72),
+                const SizedBox(height: 32),
                 Text(
-                  'SECURE SYSTEM BOOT',
+                  'COULD NOT START',
                   style: AppTextStyles.displayMedium.copyWith(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
@@ -39,21 +48,18 @@ class BootScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  controller.initializationError ??
-                      'Loading secure identity, session state, and capture services.',
+                  controller.initializationError!,
                   textAlign: TextAlign.center,
                   style: AppTextStyles.bodyMedium.copyWith(
                     color: AppColors.textSecondary,
                     height: 1.6,
                   ),
                 ),
-                if (controller.initializationError != null) ...[
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    onPressed: controller.initialize,
-                    child: Text('RETRY BOOT', style: AppTextStyles.buttonText),
-                  ),
-                ],
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: controller.initialize,
+                  child: Text('TRY AGAIN', style: AppTextStyles.buttonText),
+                ),
               ],
             ),
           ),

@@ -651,9 +651,9 @@ class _SessionLockMedallion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Orange = locked, action needed; green = session active. Both are brand
-    // accents, and the swap makes the state readable from across a site.
-    final accent = isActive ? AppColors.statusActive : AppColors.secondary;
+    // Violet = locked; green = session active. The swap makes the state
+    // readable from across a site, leaving orange to the unlock button.
+    final accent = isActive ? AppColors.statusActive : AppColors.primary;
 
     return SizedBox(
       width: 180,
@@ -798,7 +798,7 @@ class _UnlockCtaButton extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
-              colors: [AppColors.primary, AppColors.statusEncrypt],
+              colors: [AppColors.secondary, AppColors.tertiary],
             ),
           ),
           child: InkWell(
