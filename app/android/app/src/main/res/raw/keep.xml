@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only Dart refers to this icon, by name, so release resource shrinking
+     would remove it and the reconnect notification would fail. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_reconnect" />
