@@ -44,13 +44,13 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
 
 flutter_native_splash:
-  color: "#FDF5EF"
+  color: "#FFFFFF"
   image: assets/logos/trade3/trade3_logo_on_light.png
   android: true
   ios: true
   web: false
   android_12:
-    color: "#FDF5EF"
+    color: "#FFFFFF"
     image: assets/logos/trade3/trade3_icon_foreground.png
 
 flutter_launcher_icons:

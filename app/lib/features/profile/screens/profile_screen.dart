@@ -817,7 +817,7 @@ class _ProfileHeaderCard extends StatelessWidget {
                   isVerified
                       ? Icons.verified_rounded
                       : Icons.gpp_maybe_outlined,
-                  color: const Color(0xFFC5D0FF),
+                  color: AppColors.statusEncrypt,
                 ),
               ],
             ),
@@ -996,9 +996,9 @@ class _WalletBalanceTile extends StatelessWidget {
           const SizedBox(height: 16),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.warning_amber_rounded,
-                color: Color(0xFFFFB347),
+                color: AppColors.textWarning,
                 size: 18,
               ),
               const SizedBox(width: 8),
@@ -1006,7 +1006,7 @@ class _WalletBalanceTile extends StatelessWidget {
                 child: Text(
                   'Balance is too low to submit new captures for verification.',
                   style: AppTextStyles.labelLarge.copyWith(
-                    color: const Color(0xFFFFB347),
+                    color: AppColors.textWarning,
                   ),
                 ),
               ),

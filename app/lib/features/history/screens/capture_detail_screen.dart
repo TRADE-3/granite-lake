@@ -266,9 +266,9 @@ class _CaptureDetailScreenState extends State<CaptureDetailScreen> {
                 children: [
                   IconButton(
                     onPressed: () => context.pop(),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.arrow_back_rounded,
-                      color: Color(0xFF7D8196),
+                      color: AppColors.textSecondary,
                     ),
                   ),
                   Expanded(

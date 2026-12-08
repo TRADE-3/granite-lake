@@ -103,7 +103,7 @@ final class AppTheme {
               surface: surface,
               onSurface: textPrimary,
               error: AppColors.statusError,
-              onError: textPrimary,
+              onError: backgroundColor,
               outline: border,
             )
           : ColorScheme.light(
@@ -117,7 +117,7 @@ final class AppTheme {
               surface: surface,
               onSurface: textPrimary,
               error: AppColors.statusError,
-              onError: textPrimary,
+              onError: actionText,
               outline: border,
             ),
       textTheme: _buildTextTheme(isDark),
@@ -207,6 +207,7 @@ final class AppTheme {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8), // radius-md
+          side: BorderSide(color: border),
         ),
       ),
     );

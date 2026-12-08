@@ -226,9 +226,7 @@ class _CaptureTabScreenState extends State<CaptureTabScreen>
           center: const Alignment(0, -0.2),
           radius: 1.0,
           colors: [
-            controller.isDarkMode
-                ? const Color(0xFF1A2E1E)
-                : const Color(0xFFE8F2FF),
+            AppColors.surfaceOverlay,
             AppColors.background,
             AppColors.background,
           ],
@@ -983,7 +981,7 @@ class _ScanlineOverlayState extends State<_ScanlineOverlay>
                   16,
                   (index) => index.isEven
                       ? Colors.transparent
-                      : const Color(0xFF40E56C).withAlpha(14),
+                      : AppColors.primary.withAlpha(14),
                 ),
               ).createShader(bounds);
             },

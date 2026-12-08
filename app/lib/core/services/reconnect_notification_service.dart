@@ -14,7 +14,7 @@ import '../database/granite_lake_database_service.dart';
 /// T3 brand purple (matches --accent in the web verification portal), used
 /// to tint the notification's small-icon background on Android versions
 /// that render one.
-const Color _reconnectNotificationAccentColor = Color(0xFF3B128D);
+const Color _reconnectNotificationAccentColor = Color(0xFF6A35C5);
 
 /// Background reconnect watchdog (offline-capture design doc §7.2).
 ///
