@@ -162,6 +162,7 @@ class MainActivity : FlutterFragmentActivity() {
 			authenticate(
 				title = "Bind biometrics",
 				subtitle = "Create a secure biometric gate for Trade3.",
+				description = "Please use your phone's built-in sensor.",
 				cipher = cipher,
 				onSuccess = { authenticatedCipher ->
 					val ciphertext = authenticatedCipher.doFinal(payload.toByteArray(Charsets.UTF_8))
@@ -482,6 +483,7 @@ class MainActivity : FlutterFragmentActivity() {
 		subtitle: String,
 		cipher: Cipher,
 		onSuccess: (Cipher) -> Unit,
+		description: String? = null,
 	) {
 		val executor = ContextCompat.getMainExecutor(this)
 		val prompt = BiometricPrompt(
@@ -528,6 +530,7 @@ class MainActivity : FlutterFragmentActivity() {
 		val promptInfo = BiometricPrompt.PromptInfo.Builder()
 			.setTitle(title)
 			.setSubtitle(subtitle)
+			.apply { if (description != null) setDescription(description) }
 			.setNegativeButtonText("Cancel")
 			.apply {
 				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
